@@ -25,8 +25,8 @@
                     <div class="location">{{ item.hypocenter || '震源 調査中' }}</div>
                     <div class="time">{{ item.originTime + ` (${formatTimeZone(item.timeZone)})` }}</div>
                     <div class="bottom">
-                        <div class="magnitude">{{ isJmaIntensityBulletin(item) ? '規模 調査中' : 'M' + formatHistoryValue(item.magnitude, 1) }}</div>
-                        <div v-if="!isJmaIntensityBulletin(item)" class="depth">{{ formatHistoryValue(item.depth, 0, 'km') }}</div>
+                        <div class="magnitude">{{ item.magnitude === -1 ? '規模 調査中' : 'M' + formatHistoryValue(item.magnitude, 1) }}</div>
+                        <div v-if="item.depth !== -1" class="depth">{{ formatHistoryValue(item.depth, 0, 'km') }}</div>
                         <div class="source">{{ (item.intReportId ? '*' : '') + item.source }}</div>
                     </div>
                 </div>
@@ -66,7 +66,6 @@ const historyList = inject('historyList')
 const activeEewList = inject('activeEewList')
 
 const formatHistoryValue = (value, digits, suffix = '') => Number.isFinite(value) ? value.toFixed(digits) + suffix : '不明'
-const isJmaIntensityBulletin = item => item.source === 'JMA' && item.reportTitle === '震度速報'
 const hasHypocenter = item => Number.isFinite(item.lat) && Number.isFinite(item.lng)
 const canDisplayOnMap = item => hasHypocenter(item) || item.source === 'JMA'
 const historyKey = item => `${item.source}:${item.id}`

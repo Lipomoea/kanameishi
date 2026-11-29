@@ -926,6 +926,7 @@ export const useStatusStore = defineStore('statusStore', {
                 switch (source) {
                     case 'jmaEqlist': {
                         const item = data[keys[i]]
+                        const isScalePrompt = item.Title === '震度速報'
                         const id = item.EventID
                         const originTime = convertCompactTimeString(id) || item.time_full.replace(/\//g, '-')
                         const maxIntensity = formatShindo(item.shindo, false)
@@ -939,8 +940,8 @@ export const useStatusStore = defineStore('statusStore', {
                             lat: Number(item.latitude),
                             lng: Number(item.longitude),
                             hypocenter: item.location,
-                            depth: Number(item.depth.replace('km', '')),
-                            magnitude: Number(item.magnitude) || 0,
+                            depth: isScalePrompt ? -1 : Number(item.depth.replace('km', '')),
+                            magnitude: isScalePrompt ? -1 : Number(item.magnitude) || 0,
                             maxIntensity,
                             className: setClassName(maxIntensity, true),
                             url: `https://typhoon.yahoo.co.jp/weather/jp/earthquake/${id}.html`
