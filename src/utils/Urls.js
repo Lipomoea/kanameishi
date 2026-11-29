@@ -11,10 +11,12 @@ export const eqUrls = {
 };
 export const seisNetUrls = {
   nied: {
-    stationList:
-      "https://weather-kyoshin.east.edge.storage-yahoo.jp/SiteList/sitelist.json",
-    stationData:
-      "https://weather-kyoshin.east.edge.storage-yahoo.jp/RealTimeData",
+    nodes: [
+      "https://weather-kyoshin.east.edge.storage-yahoo.jp",
+      "https://weather-kyoshin.west.edge.storage-yahoo.jp",
+    ],
+    stationList: "SiteList/sitelist.json",
+    stationData: "RealTimeData",
   },
   kma: "wss://api.lipomoea.cn/kma_pews",
 };

@@ -40,6 +40,16 @@ const siteConfigId = ref('')
 let map
 const defaultDelay = 1200
 const maxDelay = 3000
+const requestIntervalMs = 500
+const requestTimeoutMs = 3000
+const stationListTimeoutMs = 5000
+const stationListRetryIntervalMs = 10000
+const connectionFailureLimit = 10
+const delayIncreaseStep = 100
+const delaySlowDecreaseStep = 10
+const delayFastDecreaseStep = 100
+const delayFastDecreaseThreshold = 2000
+const delayDecreaseIntervalMs = 10000
 const delay = ref(defaultDelay)
 const niedMaxShindo = inject('niedMaxShindo')
 const niedUpdateTime = inject('niedUpdateTime')
@@ -97,15 +107,50 @@ const grids = computed(()=>{
     })
     return Object.values(gridMap)
 })
-const getData = async (url, isCurrent = () => true)=>{
+const resetRequestFailures = () => {
+    lastSuccessId = 0
+    connectionFailures = 0
+}
+const isCurrentRequest = request => !stopped &&
+    request.generation === requestGeneration && request.nodeGeneration === nodeGeneration
+const recordRequestSuccess = request => {
+    if(!isCurrentRequest(request)) return
+    lastSuccessId = Math.max(lastSuccessId, request.id)
+    connectionFailures = 0
+}
+const recordRequestFailure = request => {
+    if(!isCurrentRequest(request) || request.id <= lastSuccessId) return
+    connectionFailures++
+    if(connectionFailures >= connectionFailureLimit) {
+        nodeIndex = (nodeIndex + 1) % seisNetUrls.nied.nodes.length
+        nodeGeneration++
+        resetRequestFailures()
+    }
+}
+const getData = async (url, request)=>{
     try {
-        const res = await axios.get(url, { timeout: 3000 })
+        const res = await axios.get(url, { timeout: requestTimeoutMs })
+        const data = res.data?.realTimeData
+        if(res.status !== 200 || typeof data?.dataTime !== 'string' ||
+            !data.dataTime.endsWith('+09:00') || Date.parse(data.dataTime) !== request.targetStamp ||
+            typeof data.intensity !== 'string' || data.intensity.length === 0 ||
+            typeof data.siteConfigId !== 'string' || data.siteConfigId.length === 0 ||
+            (data.siteConfigId === siteConfigId.value && data.intensity.length !== stationList.length)) {
+            throw new Error('Invalid NIED realtime frame')
+        }
+        // Node health is independent of whether the frame queue still needs this frame.
+        recordRequestSuccess(request)
         return res
     }
     catch (e) {
-        if(isCurrent() && e.code == "ERR_BAD_REQUEST" && delay.value <= maxDelay - 100) {
-            delay.value += 100
+        // Keep delay probing independent of lastSuccessId and the failure counter.
+        if(isCurrentRequest(request) && request.isRealtime && frameQueue.isPending(request.ticket) &&
+            e.response?.status === 403 && typeof e.response.data === 'string' &&
+            /<Code>\s*AccessDenied\s*<\/Code>/.test(e.response.data) &&
+            delay.value <= maxDelay - delayIncreaseStep) {
+            delay.value += delayIncreaseStep
         }
+        recordRequestFailure(request)
     }
 }
 const calcBearingDirection = ([fromLat, fromLng], [toLat, toLng]) => {
@@ -127,6 +172,11 @@ let stationCanvasLayer = null
 let gridCanvasLayer = null
 let stopped = false
 let requestGeneration = 0
+let nodeIndex = Math.floor(Math.random() * seisNetUrls.nied.nodes.length)
+let nodeGeneration = 0
+let requestId = 0
+let lastSuccessId = 0
+let connectionFailures = 0
 let latestFrameStamp = null
 let pendingStationFrame = null
 let pendingTimelineSwitch = false
@@ -578,12 +628,24 @@ const initGridCanvasLayer = () => {
 let fetchStationInterval, requestInterval, delayInterval
 let disableReloadTimer, enableReloadTimer
 let reloadStarted = false
+let fetchingStationList = false
 const fetchStationList = async () => {
-    if(stopped) return
+    if(stopped || fetchingStationList) return
+    fetchingStationList = true
     try {
-        const res = await Http.get(seisNetUrls.nied.stationList + `?time=${Date.now()}`)
-        if(stopped) return
-        if(res && res.siteConfigId && res.items?.length > 0) {
+        let res = null
+        const firstNodeIndex = nodeIndex
+        for(let attempt = 0; attempt < seisNetUrls.nied.nodes.length; attempt++) {
+            const node = seisNetUrls.nied.nodes[(firstNodeIndex + attempt) % seisNetUrls.nied.nodes.length]
+            res = await Http.get(`${node}/${seisNetUrls.nied.stationList}?time=${Date.now()}`,
+                { timeout: stationListTimeoutMs })
+            if(stopped) return
+            if(typeof res?.siteConfigId === 'string' && res.siteConfigId.length > 0 &&
+                Array.isArray(res.items) && res.items.length > 0 && res.items.every(item =>
+                    Array.isArray(item) && item.length === 2 && item.every(Number.isFinite))) break
+            res = null
+        }
+        if(res) {
             clearInterval(fetchStationInterval)
             const list = res.items
 
@@ -632,12 +694,16 @@ const fetchStationList = async () => {
     } catch (err) {
         console.log(err);
     }
+    finally {
+        fetchingStationList = false
+    }
 }
 const clearAbnormalList = () => 
     Object.keys(abnormalNiedStations).forEach(key => delete abnormalNiedStations[key])
 const scheduleTimelineSwitch = () => {
     pendingStationFrame = null
     requestGeneration++
+    resetRequestFailures()
     frameQueue.reset()
     pendingTimelineSwitch = true
     stations.forEach(station => {
@@ -689,7 +755,7 @@ const commitFrame = frame => {
     return true
 }
 onMounted(()=>{
-    fetchStationInterval = setInterval(fetchStationList, 10000);
+    fetchStationInterval = setInterval(fetchStationList, stationListRetryIntervalMs);
     fetchStationList()
     requestInterval = setInterval(async () => {
         if(stopped) return
@@ -697,13 +763,15 @@ onMounted(()=>{
         const time = getTimeNumberString(9, -delay.value)
         const targetTime = `${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)}T`
             + `${time.slice(8, 10)}:${time.slice(10, 12)}:${time.slice(12, 14)}`
-        const ticket = frameQueue.begin(timeToStamp(targetTime, 9))
+        const targetStamp = timeToStamp(targetTime, 9)
+        const ticket = frameQueue.begin(targetStamp)
+        const request = { id: ++requestId, generation, nodeGeneration, targetStamp, ticket,
+            isRealtime: statusStore.seisNetReplayDelay === 0 }
         let frame = null
         try {
-            const isRealtime = statusStore.seisNetReplayDelay == 0
             const date = time.slice(0, 8)
-            const res = await getData(`${seisNetUrls.nied.stationData}/${date}/${time}.json`,
-                () => !stopped && generation == requestGeneration && frameQueue.isPending(ticket))
+            const node = seisNetUrls.nied.nodes[nodeIndex]
+            const res = await getData(`${node}/${seisNetUrls.nied.stationData}/${date}/${time}.json`, request)
             if(stopped || generation != requestGeneration || !frameQueue.isPending(ticket)) return
             if(res?.status == 200) {
                 const data = res.data
@@ -718,7 +786,7 @@ onMounted(()=>{
                     frame = { timestamp: frameStamp, frameTime, intensity: data.realTimeData.intensity,
                         siteConfigId: data.realTimeData.siteConfigId, generation }
                 }
-                else if(siteConfigId.value && isRealtime){
+                else if(siteConfigId.value && request.isRealtime){
                     clearInterval(requestInterval)
                     ElMessage({
                         message: 'NIED站点数据已更新，正在重新加载。此过程可能重复数次，请耐心等待。',
@@ -744,7 +812,7 @@ onMounted(()=>{
         finally {
             frameQueue.finish(ticket, frame)
         }
-    }, 500);
+    }, requestIntervalMs);
     document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 let unwatchGrids, unwatchStationList, unwatchRender, unwatchDelay
@@ -923,17 +991,17 @@ watch(currentMaxShindo, (newVal, oldVal)=>{
 unwatchDelay = watch(()=>statusStore.seisNetReplayDelay, (newVal, oldVal)=>{
     if(oldVal !== undefined) scheduleTimelineSwitch()
     clearInterval(delayInterval)
-    if(newVal > maxDelay / 60000){
+    if(newVal > 0){
         delay.value = newVal * 60000
     }
     else{
         delay.value = defaultDelay
         delayInterval = setInterval(() => {
-            if(delay.value <= maxDelay * 2/3) delay.value -= 10
-            else delay.value -= 100
-        }, 10000);
+            if(delay.value <= delayFastDecreaseThreshold) delay.value -= delaySlowDecreaseStep
+            else delay.value -= delayFastDecreaseStep
+        }, delayDecreaseIntervalMs);
     }
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 watch(() => settingsStore.mainSettings.displaySeisNet.httpDataPriority, () => {
     pendingStationFrame = null
     requestGeneration++

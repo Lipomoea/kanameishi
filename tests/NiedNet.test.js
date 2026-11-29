@@ -6,7 +6,7 @@ import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js
 
 const coordinates = [[35, 135], [36, 136]]
 const settle = async () => { await Promise.resolve(); await nextTick() }
-const setup = (context, publishedCoordinates = coordinates) => {
+const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     const source = readFileSync(new URL('../src/components/components/NiedNet.vue', import.meta.url), 'utf8')
         .match(/<script setup>([\s\S]*?)<\/script>/)[1]
         .replace(/^import[^\n]*\n/gm, '')
@@ -28,7 +28,11 @@ const setup = (context, publishedCoordinates = coordinates) => {
     }
     const mounted = [], unmounted = [], requests = [], dataRequests = [], created = [], updates = [], distances = []
     const timers = new Map()
+    const timeouts = new Map()
+    const messages = []
+    const requestedOffsets = []
     let timerId = 0
+    let targetStamp = 1000
     class FakeStation {
         constructor(stationMap, id, latLng) {
             assert.equal(stationMap, map)
@@ -60,10 +64,16 @@ const setup = (context, publishedCoordinates = coordinates) => {
         useStatusStore: () => status,
         useSettingsStore: () => settings,
         isNetworkPeriodActive: () => false,
-        seisNetUrls: { nied: { stationList: 'https://nied.test/stations', stationData: 'https://nied.test/data' } },
-        Http: { get: url => new Promise(resolve => requests.push({ url, resolve })) },
-        axios: { get: url => new Promise(resolve => dataRequests.push({ url, resolve })) },
-        getTimeNumberString: () => '19700101090001',
+        seisNetUrls: { nied: { nodes: ['https://east.nied.test', 'https://west.nied.test'],
+            stationList: 'stations', stationData: 'data' } },
+        Math: Object.assign(Object.create(Math), { random: () => options.random ?? 0 }),
+        Http: { get: (url, config) => new Promise((resolve, reject) => requests.push({ url, config, resolve, reject }))
+            .catch(() => undefined) },
+        axios: { get: (url, config) => new Promise((resolve, reject) => dataRequests.push({ url, config, resolve, reject })) },
+        getTimeNumberString: (zone, offset) => {
+            requestedOffsets.push(offset)
+            return new Date(targetStamp + zone * 3600000).toISOString().replace(/[-:T]/g, '').slice(0, 14)
+        },
         NiedStation: FakeStation, NiedStationCanvasLayer: FakeLayer, NiedGridCanvasLayer: FakeLayer,
         niedSitePub: publishedCoordinates.map(([latitude, longitude]) => ({ latitude, longitude })),
         abnormalNiedStations: {}, simpleIcon: ref(false),
@@ -76,7 +86,9 @@ const setup = (context, publishedCoordinates = coordinates) => {
         timeToStamp: (time, zone) => Date.parse(time.replace(' ', 'T') + 'Z') - zone * 3600000,
         setInterval: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId },
         clearInterval: id => timers.delete(id),
-        clearTimeout() {},
+        setTimeout: (callback, delay) => { timeouts.set(++timerId, { callback, delay }); return timerId },
+        clearTimeout: id => timeouts.delete(id),
+        ElMessage: message => messages.push(message),
     }
     const state = scope.run(() => new Function(...Object.keys(dependencies), source + `
         return {
@@ -84,6 +96,10 @@ const setup = (context, publishedCoordinates = coordinates) => {
             adjStationIds, adjStations4Hypo, triggerDiffToleranceMatrix,
             generation: () => requestGeneration,
             pending: () => pendingStationFrame,
+            delay,
+            health: () => ({ nodeIndex, nodeGeneration, lastSuccessId, connectionFailures }),
+            delayTimer: () => delayInterval,
+            listTimer: () => fetchStationInterval,
         };
     `)(...Object.values(dependencies)))
     mounted.forEach(callback => callback())
@@ -97,7 +113,11 @@ const setup = (context, publishedCoordinates = coordinates) => {
     context.after(stop)
     return {
         ...state, map, status, settings, created, updates, distances, provided, stop, dataRequests,
-        poll: () => [...timers.values()].find(timer => timer.delay === 500).callback(),
+        requests, timers, timeouts, messages, requestedOffsets,
+        poll: (timestamp = 1000) => {
+            targetStamp = timestamp
+            return [...timers.values()].find(timer => timer.delay === 500).callback()
+        },
         receiveList: async (items = coordinates, siteConfigId = 'test-roster') => {
             requests[0].resolve({ siteConfigId, items: structuredClone(items) })
             await settle()
@@ -199,7 +219,7 @@ for(const mapFirst of [true, false]) {
     test(`NIED applies only the newest early HTTP frame with ${mapFirst ? 'map' : 'list'} ready first`, async context => {
         const app = setup(context)
         for(const timestamp of [1000, 3000, 2000]) {
-            const pending = app.poll()
+            const pending = app.poll(timestamp)
             const frame = app.frame(timestamp)
             app.dataRequests.at(-1).resolve({ status: 200, data: { realTimeData: {
                 siteConfigId: frame.siteConfigId, dataTime: frame.frameTime + '+09:00', intensity: frame.intensity,
@@ -285,4 +305,293 @@ test('NIED ignores a station list response arriving after unmounting', async con
     await app.receiveList()
     assert.equal(app.created.length, 0)
     assert.equal(app.siteConfigId.value, '')
+})
+
+const accessDenied = () => ({ code: 'ERR_BAD_REQUEST', response: {
+    status: 403, data: '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>',
+} })
+const frameResponse = (timestamp, overrides = {}) => ({ status: 200, data: { realTimeData: {
+    siteConfigId: 'test-roster', intensity: 'ab',
+    dataTime: new Date(timestamp + 9 * 3600000).toISOString().slice(0, 19) + '+09:00',
+    ...overrides,
+} } })
+const beginRequest = (app, timestamp = 1000) => {
+    const pending = app.poll(timestamp)
+    return { ...app.dataRequests.at(-1), pending, timestamp }
+}
+const succeed = async (request, response = frameResponse(request.timestamp)) => {
+    request.resolve(response)
+    await request.pending
+}
+const fail = async (request, error = { code: 'ECONNABORTED' }) => {
+    request.reject(error)
+    await request.pending
+}
+
+for(const [random, node] of [[0, 'east'], [0.999, 'west']]) {
+    test(`NIED can start at ${node} and uses separate list and frame timeouts`, async context => {
+        const app = setup(context, coordinates, { random })
+        assert.match(app.requests[0].url, new RegExp(`https://${node}\\.nied\\.test/stations\\?time=`))
+        assert.equal(app.requests[0].config.timeout, 5000)
+        const request = beginRequest(app)
+        assert.equal(new URL(request.url).hostname, `${node}.nied.test`)
+        assert.equal(request.config.timeout, 3000)
+        assert.equal(app.requestedOffsets.at(-1), -1200)
+        await succeed(request)
+    })
+}
+
+test('NIED switches after ten failures, preserves delay, and keeps polling after both nodes fail', async context => {
+    const app = setup(context)
+    for(let index = 0; index < 20; index++) {
+        const request = beginRequest(app, (index + 1) * 1000)
+        assert.equal(new URL(request.url).hostname, index < 10 ? 'east.nied.test' : 'west.nied.test')
+        await fail(request, accessDenied())
+        assert.equal(app.health().connectionFailures, (index + 1) % 10)
+        assert.equal(app.health().nodeGeneration, Math.floor((index + 1) / 10))
+    }
+    assert.equal(app.delay.value, 3000)
+    const request = beginRequest(app, 21000)
+    assert.equal(new URL(request.url).hostname, 'east.nied.test')
+    await succeed(request)
+    assert.equal(app.delay.value, 3000)
+})
+
+for(const [olderSuccess, newerSuccess, newerFirst, expected] of [
+    [false, false, false, 2], [false, false, true, 2],
+    [false, true, false, 0], [false, true, true, 0],
+    [true, false, false, 1], [true, false, true, 0],
+]) {
+    test(`NIED counts responses with old=${olderSuccess}, new=${newerSuccess}, newFirst=${newerFirst}`, async context => {
+        const app = setup(context)
+        const older = beginRequest(app, 1000), newer = beginRequest(app, 2000)
+        const results = [[older, olderSuccess], [newer, newerSuccess]]
+        if(newerFirst) results.reverse()
+        for(const [request, success] of results) {
+            if(success) await succeed(request)
+            else await fail(request)
+        }
+        assert.equal(app.health().connectionFailures, expected)
+    })
+}
+
+test('NIED late successes never move the maximum successful request sequence backwards', async context => {
+    const app = setup(context)
+    const oldest = beginRequest(app, 1000), middle = beginRequest(app, 2000), newest = beginRequest(app, 3000)
+    await succeed(newest)
+    await succeed(oldest)
+    await fail(middle)
+    assert.equal(app.health().lastSuccessId, 3)
+    assert.equal(app.health().connectionFailures, 0)
+})
+
+test('NIED probes delay independently when a newer success covers an older failure', async context => {
+    const app = setup(context)
+    const older = beginRequest(app, 1000), newer = beginRequest(app, 2000)
+    await succeed(newer)
+    await fail(older, accessDenied())
+    assert.equal(app.health().connectionFailures, 0)
+    assert.equal(app.delay.value, 1300)
+})
+
+test('NIED keeps the existing queue guard on delay feedback for a completed duplicate frame', async context => {
+    const app = setup(context)
+    const older = beginRequest(app), newer = beginRequest(app)
+    await succeed(newer)
+    await fail(older, accessDenied())
+    assert.equal(app.health().connectionFailures, 0)
+    assert.equal(app.delay.value, 1200)
+})
+
+test('NIED valid duplicate responses clear failures even when their queue ticket is closed', async context => {
+    const app = setup(context)
+    const older = beginRequest(app), newer = beginRequest(app)
+    await succeed(older)
+    await fail(beginRequest(app, 2000))
+    assert.equal(app.health().connectionFailures, 1)
+    await succeed(newer)
+    assert.equal(app.health().connectionFailures, 0)
+    assert.equal(app.health().lastSuccessId, 2)
+})
+
+for(const [name, error] of [
+    ['404', { code: 'ERR_BAD_REQUEST', response: { status: 404, data: accessDenied().response.data } }],
+    ['403 HTML', { code: 'ERR_BAD_REQUEST', response: { status: 403, data: '<html>AccessDenied</html>' } }],
+    ['403 other XML code', { response: { status: 403, data: '<Error><Code>OtherError</Code></Error>' } }],
+    ['500', { response: { status: 500, data: accessDenied().response.data } }],
+    ['timeout', { code: 'ECONNABORTED' }], ['network error', { code: 'ERR_NETWORK' }],
+]) {
+    test(`NIED counts ${name} without changing the probe delay`, async context => {
+        const app = setup(context)
+        await fail(beginRequest(app), error)
+        assert.equal(app.health().connectionFailures, 1)
+        assert.equal(app.delay.value, 1200)
+    })
+}
+
+test('NIED keeps both automatic delay decrease rates and the error increase limit', async context => {
+    const app = setup(context)
+    const tick = () => app.timers.get(app.delayTimer()).callback()
+    tick()
+    assert.equal(app.delay.value, 1190)
+    app.delay.value = 2000
+    tick()
+    assert.equal(app.delay.value, 1990)
+    app.delay.value = 2100
+    tick()
+    assert.equal(app.delay.value, 2000)
+    app.delay.value = 2900
+    await fail(beginRequest(app), accessDenied())
+    assert.equal(app.delay.value, 3000)
+    await fail(beginRequest(app), accessDenied())
+    assert.equal(app.delay.value, 3000)
+})
+
+for(const minutes of [0.001, 0.05, 1]) {
+    test(`NIED fixes replay delay at ${minutes} minutes, including short replays`, async context => {
+        const app = setup(context)
+        await fail(beginRequest(app))
+        app.status.seisNetReplayDelay = minutes
+        assert.equal(app.health().connectionFailures, 0)
+        assert.equal(app.delay.value, minutes * 60000)
+        assert.equal(app.timers.has(app.delayTimer()), false)
+        for(let index = 0; index < 10; index++) await fail(beginRequest(app), accessDenied())
+        assert.equal(app.health().nodeIndex, 1)
+        assert.equal(app.delay.value, minutes * 60000)
+        assert.equal(app.requestedOffsets.at(-1), -minutes * 60000)
+        app.status.seisNetReplayDelay = minutes * 2
+        assert.equal(app.delay.value, minutes * 120000)
+        app.status.seisNetReplayDelay = 0
+        assert.equal(app.delay.value, 1200)
+        assert.equal(app.timers.has(app.delayTimer()), true)
+    })
+}
+
+for(const lateSuccess of [false, true]) {
+    test(`NIED ignores old timeline ${lateSuccess ? 'success' : 'failure'} for health and delay`, async context => {
+        const app = setup(context)
+        const old = beginRequest(app)
+        app.status.seisNetReplayDelay = 1
+        await fail(beginRequest(app, 2000))
+        if(lateSuccess) await succeed(old)
+        else await fail(old, accessDenied())
+        assert.equal(app.health().connectionFailures, 1)
+        assert.equal(app.delay.value, 60000)
+        assert.equal(app.pending(), null)
+    })
+}
+
+test('NIED rejects old node feedback even after switching back to the same hostname', async context => {
+    const app = setup(context)
+    const oldSuccess = beginRequest(app, 1000), oldFailure = beginRequest(app, 2000)
+    for(let index = 0; index < 21; index++) await fail(beginRequest(app, (index + 3) * 1000))
+    assert.equal(app.health().nodeIndex, 0)
+    assert.equal(app.health().nodeGeneration, 2)
+    await succeed(oldSuccess)
+    await fail(oldFailure, accessDenied())
+    assert.equal(app.health().connectionFailures, 1)
+    assert.equal(app.delay.value, 1200)
+    assert.equal(app.pending().timestamp, 1000, 'A valid old-node frame can still enter the data queue')
+})
+
+for(const priority of ['realtime', 'complete']) {
+    test(`NIED keeps ${priority} frame handling while changing nodes`, async context => {
+        const app = setup(context)
+        app.status.map = app.map
+        await app.receiveList()
+        app.settings.mainSettings.displaySeisNet.httpDataPriority = priority
+        await nextTick()
+        const stations = [...app.stations]
+        const generation = app.generation()
+        const older = beginRequest(app, 1000)
+        for(let index = 0; index < 10; index++) await fail(beginRequest(app, 2000))
+        assert.equal(app.health().nodeIndex, 1)
+        assert.equal(app.generation(), generation)
+        await succeed(beginRequest(app, 3000))
+        assert.equal(app.updates.length, priority === 'complete' ? 0 : 2)
+        await succeed(older)
+        assert.deepEqual(app.updates.map(update => update.timestamp),
+            priority === 'complete' ? [1000, 1000, 3000, 3000] : [3000, 3000])
+        assert.ok(stations.every((station, index) => station === app.stations[index]))
+        assert.equal(app.health().connectionFailures, 0)
+    })
+}
+
+for(const [name, response] of [
+    ['missing fields', { status: 200, data: {} }],
+    ['invalid time', frameResponse(1000, { dataTime: 'invalid' })],
+    ['wrong frame', frameResponse(2000)],
+    ['empty intensity', frameResponse(1000, { intensity: '' })],
+    ['empty configuration', frameResponse(1000, { siteConfigId: '' })],
+    ['wrong station count', frameResponse(1000, { intensity: 'a' })],
+]) {
+    test(`NIED counts ${name} as failure without updating data or delay`, async context => {
+        const app = setup(context)
+        await app.receiveList()
+        await fail(beginRequest(app))
+        await succeed(beginRequest(app), response)
+        assert.equal(app.health().connectionFailures, 2)
+        assert.equal(app.delay.value, 1200)
+        assert.equal(app.pending(), null)
+    })
+}
+
+for(const replay of [false, true]) {
+    test(`NIED retains station configuration change handling in ${replay ? 'replay' : 'realtime'}`, async context => {
+        const app = setup(context)
+        await app.receiveList()
+        if(replay) app.status.seisNetReplayDelay = 1
+        await fail(beginRequest(app))
+        await succeed(beginRequest(app), frameResponse(1000, { siteConfigId: 'new-roster' }))
+        assert.equal(app.health().connectionFailures, 0)
+        assert.equal(app.messages.length, replay ? 0 : 1)
+        assert.equal([...app.timers.values()].some(timer => timer.delay === 500), replay)
+    })
+}
+
+test('NIED lists fall back once without switching the data node or overlapping retries', async context => {
+    const app = setup(context)
+    await app.fetchStationList()
+    assert.equal(app.requests.length, 1)
+    app.requests[0].reject(new Error('list timeout'))
+    await settle()
+    assert.equal(app.requests.length, 2)
+    assert.equal(new URL(app.requests[1].url).hostname, 'west.nied.test')
+    assert.equal(app.requests[1].config.timeout, 5000)
+    await app.timers.get(app.listTimer()).callback()
+    assert.equal(app.requests.length, 2)
+    app.requests[1].resolve({ siteConfigId: 'test-roster', items: structuredClone(coordinates) })
+    await settle()
+    assert.equal(app.siteConfigId.value, 'test-roster')
+    assert.equal(app.health().nodeIndex, 0)
+    assert.equal(app.health().connectionFailures, 0)
+    assert.equal(app.timers.has(app.listTimer()), false)
+})
+
+test('NIED retries after both lists fail and rejects malformed coordinate data', async context => {
+    const app = setup(context)
+    app.requests[0].resolve({ siteConfigId: 'test-roster', items: [[NaN, 135]] })
+    await settle()
+    app.requests[1].resolve(undefined)
+    await settle()
+    assert.equal(app.stationList.length, 0)
+    const retry = app.timers.get(app.listTimer()).callback()
+    assert.equal(app.requests.length, 3)
+    app.requests[2].resolve({ siteConfigId: 'test-roster', items: structuredClone(coordinates) })
+    await retry
+    assert.equal(app.stationList.length, 2)
+})
+
+test('NIED unmount prevents late results from adjusting delay, health, or fetching a backup list', async context => {
+    const app = setup(context)
+    const oldSuccess = beginRequest(app), oldFailure = beginRequest(app, 2000)
+    app.stop()
+    await succeed(oldSuccess)
+    await fail(oldFailure, accessDenied())
+    app.requests[0].resolve(undefined)
+    await settle()
+    assert.equal(app.requests.length, 1)
+    assert.equal(app.delay.value, 1200)
+    assert.equal(app.health().connectionFailures, 0)
+    assert.equal(app.health().lastSuccessId, 0)
 })
