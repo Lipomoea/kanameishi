@@ -2,7 +2,7 @@
     <div class="outer">
         <div class="container" @click="handleClick">
             <div class="title">自然资源部海啸预警</div>
-            <div class="receive">{{ statusStore.tsunamiMessage.nmefcTsunami.reportTime }} (UTC+8) 更新</div>
+            <div class="receive">{{ statusStore.tsunamiMessage.nmefcTsunami.reportTime }} (UTC+8) 发布</div>
             <div class="details">
                 <template v-for="group in groups" :key="group.grade">
                     <div class="group" v-if="warnAreaByGrade[group.grade]">
