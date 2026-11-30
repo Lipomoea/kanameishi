@@ -1892,8 +1892,9 @@ onUnmounted(() => {
                         height: 100px;
                         padding: 1px 0;
                         display: grid;
-                        grid-template-columns: 1fr 1fr;
+                        grid-template-columns: 90px max-content;
                         column-gap: 50px;
+                        justify-content: center;
                         align-content: space-evenly;
                         align-items: center;
                         background-color: #ffffff9f;
@@ -1920,7 +1921,7 @@ onUnmounted(() => {
                             font-size: 18px;
                         }
                         &.four-legends {
-                            grid-template-columns: minmax(44px, 1fr) max-content minmax(44px, 1fr) max-content;
+                            grid-template-columns: 44px max-content 44px max-content;
                             column-gap: 12px;
                             padding: 1px 14px;
                             .legend {
