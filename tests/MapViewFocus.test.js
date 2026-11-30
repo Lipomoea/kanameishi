@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { createPinia, defineStore } from 'pinia'
+import * as dataSources from '../src/utils/DataSources.js'
+import * as settingsRestore from '../src/utils/SettingsRestore.js'
+import * as uiScale from '../src/utils/UiScale.js'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 const withoutImports = source => source.replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '')
@@ -35,8 +39,9 @@ const grid = (pane = 'taiwanGridPane', hasGrid = true) => ({
 })
 
 const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [], eews = [], layers = [],
-    active = {}, messages = {}, filled = group(), jp = group(), cn = group() } = {}) => {
+    active = {}, messages = {}, filled = group(), jp = group(), cn = group(), alwaysFocusTsunami = false } = {}) => {
     let fittedBounds, appliedView
+    const mainSettings = { defaultZoom: 6, alwaysFocusTsunami }
     const map = {
         eachLayer: callback => layers.forEach(callback),
         _getBoundsCenterZoom(bounds) {
@@ -56,14 +61,19 @@ const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [
         eewBaseGroup: filled, eewBaseMapDefaultFill: 'default',
         jpTsunamiBaseMap: jp, cnTsunamiBaseMap: cn, tsunamiBaseMapDefaultStroke: 'default',
         document: { visibilityState: 'visible' }, isDisposed: false,
-        settingsStore: { mainSettings: { defaultZoom: 6 } },
+        settingsStore: { mainSettings },
         isValidViewLatLng: { value: false }, isValidUserLatLng: { value: false }, defaultLatLng: [38.1, 104.6],
         viewTask: null, isSameView: () => false,
         applyMapView: (center, zoom) => { appliedView = { center, zoom } },
     })
-    const selection = state.collectViewFocusTargets()
-    state.setView()
-    return { ...selection, fittedBounds, appliedView }
+    const updateView = () => {
+        fittedBounds = undefined
+        appliedView = undefined
+        const selection = state.collectViewFocusTargets()
+        state.setView()
+        return { ...selection, fittedBounds, appliedView }
+    }
+    return { ...updateView(), mainSettings, updateView }
 }
 const assertBounds = (result, corners) => {
     assert.ok(result.fittedBounds, 'setView should fit the selected targets')
@@ -88,10 +98,11 @@ test('temporary earthquake focus selects its source and colored regions only', (
 })
 
 test('temporary tsunami focus isolates each source and uses the full coast only for clearance', () => {
-    for(const source of ['jmaTsunami', 'nmefcTsunami']) {
+    for(const [source, alwaysFocusTsunami] of ['jmaTsunami', 'nmefcTsunami'].flatMap(source =>
+        [false, true].map(enabled => [source, enabled]))) {
         const coastKey = source === 'jmaTsunami' ? 'jp' : 'cn'
         const options = {
-            temporary: source, active: { jmaTsunami: true, nmefcTsunami: true },
+            temporary: source, alwaysFocusTsunami, active: { jmaTsunami: true, nmefcTsunami: true },
             jp: group(area([[-60, -80], [-50, -70]], { color: 'red' })),
             cn: group(area([[-60, -80], [-50, -70]], { color: 'red' })),
             earthquakes: [earthquake('jmaEqlist', [40, 140])], filled: group(intensity()),
@@ -106,7 +117,7 @@ test('temporary tsunami focus isolates each source and uses the full coast only 
 
 test('history selection overrides pending temporary focus and includes stations and colored areas', () => {
     assertBounds(setup({
-        history: [{}], temporary: 'jmaTsunami', active: { jmaTsunami: true }, jp: group(warning()),
+        alwaysFocusTsunami: true, history: [{}], temporary: 'jmaTsunami', active: { jmaTsunami: true }, jp: group(warning()),
         earthquakes: [earthquake('usgsEqlist', [-30, -70])], filled: group(intensity()),
         layers: [marker('historyMarkerPane', [36, 137]), marker('intReportStationPane-1', [37, 138]),
             marker('eqlistMarkerPane', [-40, -80]), marker('eewMarkerPane', [10, 100])],
@@ -115,7 +126,7 @@ test('history selection overrides pending temporary focus and includes stations 
 
 test('history without usable geometry uses the default view despite other active events', () => {
     assertDefault(setup({
-        history: [{}], temporary: 'jmaTsunami', active: { jmaTsunami: true }, jp: group(warning()),
+        alwaysFocusTsunami: true, history: [{}], temporary: 'jmaTsunami', active: { jmaTsunami: true }, jp: group(warning()),
         earthquakes: [earthquake('usgsEqlist', [30, 120])],
         layers: [area([], { pane: 'historyMarkerPane' }), marker('eqlistMarkerPane', [35, 135])],
     }))
@@ -123,6 +134,7 @@ test('history without usable geometry uses the default view despite other active
 
 test('active eqlists and both tsunamis share the view without inactive events or EEWs', () => {
     assertBounds(setup({
+        alwaysFocusTsunami: true,
         earthquakes: [earthquake('jmaEqlist', [36, 137]), earthquake('usgsEqlist', [NaN, 100])],
         active: { jmaTsunami: true, nmefcTsunami: true }, jp: group(warning(), inactiveCoast()),
         cn: group(area([[22, 118], [24, 120]], { color: 'orange' })), filled: group(intensity()),
@@ -133,8 +145,8 @@ test('active eqlists and both tsunamis share the view without inactive events or
 test('active events without usable geometry do not select inactive eqlists', () => {
     const layers = [marker('eqlistMarkerPane', [35, 135])]
     assertDefault(setup({ earthquakes: [earthquake('jmaEqlist', [0, 0], false)], layers }))
-    assertDefault(setup({ active: { nmefcTsunami: true }, cn: null, layers }))
-    assertBounds(setup({ active: { jmaTsunami: true }, jp: group(warning()), layers,
+    assertDefault(setup({ alwaysFocusTsunami: true, active: { nmefcTsunami: true }, cn: null, layers }))
+    assertBounds(setup({ alwaysFocusTsunami: true, active: { jmaTsunami: true }, jp: group(warning()), layers,
         filled: group(intensity()) }), [[30, 130], [32, 132]])
 })
 
@@ -156,7 +168,7 @@ test('EEW view includes inferred markers, hidden grids and eligible S waves acro
         { eqMessage: { source: 'cwaEew' }, sWaveFill: area([[-40, -80], [50, 160]]) },
     ]
     for(const menu of ['eews', 'main', 'settings']) {
-        const result = setup({ menu, temporary: 'jmaTsunami', history: [{}], eews,
+        const result = setup({ menu, alwaysFocusTsunami: true, temporary: 'jmaTsunami', history: [{}], eews,
             active: { palertNet: true, jmaTsunami: true }, jp: group(inactiveCoast(), warning()),
             earthquakes: [earthquake('usgsEqlist', [-30, -70])], filled: group(intensity()),
             layers: [marker('eewMarkerPane', [25, 121]), grid(), grid('niedGridPane', false),
@@ -168,7 +180,7 @@ test('EEW view includes inferred markers, hidden grids and eligible S waves acro
 })
 
 test('EEW menu never selects ordinary earthquakes or tsunamis', () => {
-    assertDefault(setup({ menu: 'eews', temporary: 'jmaTsunami',
+    assertDefault(setup({ menu: 'eews', alwaysFocusTsunami: true, temporary: 'jmaTsunami',
         active: { jmaTsunami: true }, jp: group(warning()),
         earthquakes: [earthquake('jmaEqlist', [36, 137])], filled: group(intensity()),
     }))
@@ -176,7 +188,7 @@ test('EEW menu never selects ordinary earthquakes or tsunamis', () => {
 
 test('main and settings select active epicenters and tsunami coasts when there are no EEW targets', () => {
     for(const menu of ['main', 'settings']) {
-        const options = { menu, temporary: 'jmaTsunami', history: [{}],
+        const options = { menu, alwaysFocusTsunami: true, temporary: 'jmaTsunami', history: [{}],
             active: { jmaTsunami: true }, jp: group(warning()),
             earthquakes: [earthquake('jmaEqlist', [36, 137])],
             filled: group(area([[-40, -80], [50, 160]], { fillColor: 'red' })),
@@ -194,4 +206,53 @@ test('layer targets reject empty geometry and nonfinite coordinates while accept
     assert.equal(getLayerViewTarget({ getLatLng: () => ({ lat: NaN, lng: 1 }) }), null)
     assert.equal(getLayerViewTarget({ getLatLng: () => ({ lat: 1, lng: Infinity }) }), null)
     assert.deepEqual(getLayerViewTarget(marker('eqlistMarkerPane', [0, 0])), L.latLng(0, 0))
+})
+
+test('disabled tsunami focus excludes both coasts from every menu while keeping earthquake targets', () => {
+    for(const menu of ['eqlists', 'main', 'settings', 'eews']) {
+        const options = { menu, active: { jmaTsunami: true, nmefcTsunami: true },
+            jp: group(warning()), cn: group(area([[22, 118], [24, 120]], { color: 'orange' })),
+            earthquakes: [earthquake('jmaEqlist', [36, 137])], filled: group(intensity()),
+        }
+        const result = setup(options)
+        if(menu === 'eews') assertDefault(result)
+        else assertBounds(result, menu === 'eqlists' ? [[34, 135], [36, 137]] : [[36, 137], [36, 137]])
+        if(menu !== 'eqlists') assertDefault(setup({ ...options, earthquakes: [] }))
+    }
+})
+
+test('disabled tsunami-only activity in eqlists uses the inactive earthquake regional rules', () => {
+    for(const source of ['jmaTsunami', 'nmefcTsunami']) {
+        const options = { active: { [source]: true }, jp: group(warning()), cn: group(warning()) }
+        for(const coordinates of [[18, 73], [54, 149], [3, 107], [18, 120]]) {
+            assertBounds(setup({ ...options, layers: [marker('eqlistMarkerPane', coordinates),
+                marker('eqlistMarkerPane', [-40, -80])] }), [coordinates, coordinates])
+        }
+        assertBounds(setup({ ...options, layers: [marker('eqlistMarkerPane', [-40, -80])],
+            filled: group(intensity()) }), [[34, 135], [35, 136]])
+        assertBounds(setup({ ...options, layers: [marker('eqlistMarkerPane', [-40, -80])] }), [[-40, -80], [-40, -80]])
+        assertDefault(setup(options))
+    }
+})
+
+test('the next setView reads the changed tsunami setting in either direction', () => {
+    const state = setup({ active: { jmaTsunami: true }, jp: group(warning()),
+        layers: [marker('eqlistMarkerPane', [35, 135])] })
+    assertBounds(state, [[35, 135], [35, 135]])
+    state.mainSettings.alwaysFocusTsunami = true
+    assertBounds(state.updateView(), [[30, 130], [32, 132]])
+    state.mainSettings.alwaysFocusTsunami = false
+    assertBounds(state.updateView(), [[35, 135], [35, 135]])
+})
+
+test('tsunami focus defaults off and settings restoration preserves explicit boolean choices', () => {
+    const store = evaluate(withoutImports(read('src/stores/settings.js')) + '\nreturn useSettingsStore(pinia);', {
+        defineStore, pinia: createPinia(), ...dataSources, ...settingsRestore, ...uiScale,
+    })
+    assert.equal(store.mainSettings.alwaysFocusTsunami, false)
+    for(const [saved, expected] of [[{}, false], [{ alwaysFocusTsunami: true }, true],
+        [{ alwaysFocusTsunami: false }, false], [{ alwaysFocusTsunami: 'true' }, false]]) {
+        store.setMainSettings(JSON.stringify(saved))
+        assert.equal(store.mainSettings.alwaysFocusTsunami, expected)
+    }
 })

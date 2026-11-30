@@ -1338,6 +1338,7 @@ const applyMapView = (center, zoom, animate) => {
 }
 const collectViewFocusTargets = () => {
     const focusTargets = []
+    const alwaysFocusTsunami = settingsStore.mainSettings.alwaysFocusTsunami
     let stableMode = false
     const addBounds = bounds => {
         if(bounds?.isValid()) focusTargets.push(bounds)
@@ -1352,6 +1353,7 @@ const collectViewFocusTargets = () => {
         }
     }
     const addActiveTsunamis = () => {
+        if(!alwaysFocusTsunami) return
         if(statusStore.isActive.jmaTsunami) {
             addBounds(collectStrokedAreaBounds(jpTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
         }
@@ -1404,7 +1406,8 @@ const collectViewFocusTargets = () => {
                     }
                 }
             }
-            else if(activeEqlistList.value.length > 0 || statusStore.isActive.jmaTsunami || statusStore.isActive.nmefcTsunami) {
+            else if(activeEqlistList.value.length > 0 ||
+                (alwaysFocusTsunami && (statusStore.isActive.jmaTsunami || statusStore.isActive.nmefcTsunami))) {
                 if(activeEqlistList.value.length > 0) {
                     addEqlists(activeEqlistList.value)
                     addBounds(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
@@ -1412,7 +1415,7 @@ const collectViewFocusTargets = () => {
                 addActiveTsunamis()
             }
             else {
-                // 没有活跃事件时，优先选择指定地域内的震中和烈度区域。
+                // 没有活跃地震且不聚焦海啸时，优先选择指定地域内的震中和烈度区域。
                 const outsideTargets = []
                 map.eachLayer(layer => {
                     if(layer.options.pane != 'eqlistMarkerPane' || !layer.getLatLng) return

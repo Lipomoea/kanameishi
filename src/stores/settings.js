@@ -118,6 +118,7 @@ const createDefaultSettings = () => {
             hideDrawer: false,
             defaultMenuId: 'main',
             disableLastingEqlists: false,
+            alwaysFocusTsunami: false,
             tempEqlistDuration: 6.5,
             tempTsunamiDuration: 15,
             eqlistsDisplayMode: 0,

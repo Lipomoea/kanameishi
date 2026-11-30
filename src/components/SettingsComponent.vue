@@ -899,6 +899,10 @@
                             />
                         </div>
                         <div class="switch-full">
+                            <span>始终聚焦海啸</span>
+                            <el-switch v-model="settingsStore.mainSettings.alwaysFocusTsunami" />
+                        </div>
+                        <div class="switch-full">
                             <span style="width: 12rem;">地震信息临时聚焦：{{ settingsStore.mainSettings.tempEqlistDuration > 0 ? settingsStore.mainSettings.tempEqlistDuration + '秒' : '关闭' }}</span>
                             <el-slider
                                 v-model="settingsStore.mainSettings.tempEqlistDuration"
