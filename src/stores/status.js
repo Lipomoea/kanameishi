@@ -940,7 +940,7 @@ export const useStatusStore = defineStore('statusStore', {
                             lat: Number(item.latitude),
                             lng: Number(item.longitude),
                             hypocenter: item.location,
-                            depth: isScalePrompt ? -1 : Number(item.depth.replace('km', '')),
+                            depth: isScalePrompt || item.Title === '遠地地震に関する情報' ? -1 : Number(item.depth.replace('km', '')),
                             magnitude: isScalePrompt ? -1 : Number(item.magnitude) || 0,
                             maxIntensity,
                             className: setClassName(maxIntensity, true),
