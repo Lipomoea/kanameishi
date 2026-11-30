@@ -84,7 +84,7 @@ export const chimeUrls = {
   custom: {},
 };
 export const topojsonUrls = {
-  global: "/json/medium.global.modified.topo.json",
+  global: "/json/world.base.simplified.topo.json",
   cn: "/json/cn.province.topo.json",
   cn_eew: "/json/cn.eew.topo.json",
   cn_fault: "/json/cn.fault.topo.json",
