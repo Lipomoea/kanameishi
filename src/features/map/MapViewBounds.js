@@ -1,17 +1,23 @@
 import L from 'leaflet'
 
-export const extendLayerBounds = (bounds, layer) => {
-    if(!layer) return bounds
+export const getLayerViewTarget = layer => {
+    if(!layer) return null
     if(typeof layer.getBounds === 'function') {
         const layerBounds = layer.getBounds()
-        if(layerBounds?.isValid()) bounds.extend(layerBounds)
+        if(layerBounds?.isValid()) return layerBounds
     }
     else if(typeof layer.getLatLng === 'function') {
         const latLng = layer.getLatLng()
         if(latLng && Number.isFinite(latLng.lat) && Number.isFinite(latLng.lng)) {
-            bounds.extend(latLng)
+            return latLng
         }
     }
+    return null
+}
+
+export const extendLayerBounds = (bounds, layer) => {
+    const target = getLayerViewTarget(layer)
+    if(target) bounds.extend(target)
     return bounds
 }
 

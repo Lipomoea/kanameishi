@@ -892,14 +892,14 @@
                             </el-select>
                         </div>
                         <div class="switch-full">
-                            <span>禁用地震/海啸页面持续显示</span>
+                            <span>禁用地震/海啸页面持续聚焦</span>
                             <el-switch
                                 v-model="settingsStore.mainSettings.disableLastingEqlists"
                                 :disabled="settingsStore.mainSettings.defaultMenuId == 'eqlists'"
                             />
                         </div>
                         <div class="switch-full">
-                            <span style="width: 12rem;">地震信息临时显示：{{ settingsStore.mainSettings.tempEqlistDuration > 0 ? settingsStore.mainSettings.tempEqlistDuration + '秒' : '关闭' }}</span>
+                            <span style="width: 12rem;">地震信息临时聚焦：{{ settingsStore.mainSettings.tempEqlistDuration > 0 ? settingsStore.mainSettings.tempEqlistDuration + '秒' : '关闭' }}</span>
                             <el-slider
                                 v-model="settingsStore.mainSettings.tempEqlistDuration"
                                 :min="0" :max="10"
@@ -908,7 +908,7 @@
                             />
                         </div>
                         <div class="switch-full">
-                            <span style="width: 12rem;">海啸信息临时显示：{{ settingsStore.mainSettings.tempTsunamiDuration > 0 ? settingsStore.mainSettings.tempTsunamiDuration + '秒' : '关闭' }}</span>
+                            <span style="width: 12rem;">海啸信息临时聚焦：{{ settingsStore.mainSettings.tempTsunamiDuration > 0 ? settingsStore.mainSettings.tempTsunamiDuration + '秒' : '关闭' }}</span>
                             <el-slider
                                 v-model="settingsStore.mainSettings.tempTsunamiDuration"
                                 :min="0" :max="20"

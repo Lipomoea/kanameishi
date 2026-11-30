@@ -400,7 +400,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useAccessStore } from '@/stores/access';
 import { useTimeStore } from '@/stores/time';
 import { getGridNetworkRelation, shouldDisplayNetworkGrid, shouldIncludeEewSWaveBounds } from '@/features/eew/EewNetworkRelations';
-import { extendLayerBounds, collectFilledAreaBounds, collectStrokedAreaBounds } from '@/features/map/MapViewBounds';
+import { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds } from '@/features/map/MapViewBounds';
 import EqlistComponent from './EqlistComponent.vue';
 import SettingsComponent from './SettingsComponent.vue';
 import { verifyUpToDate, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, stampToTime, systemTimeZone } from '@/utils/Utils';
@@ -1336,107 +1336,125 @@ const applyMapView = (center, zoom, animate) => {
         throw error
     }
 }
+const collectViewFocusTargets = () => {
+    const focusTargets = []
+    let stableMode = false
+    const addBounds = bounds => {
+        if(bounds?.isValid()) focusTargets.push(bounds)
+    }
+    const addLayer = layer => {
+        const target = getLayerViewTarget(layer)
+        if(target) focusTargets.push(target)
+    }
+    const addEqlists = events => {
+        for(const event of events) {
+            if(event.isValidHypo && event.hypoLatLng.every(Number.isFinite)) focusTargets.push(event.hypoLatLng)
+        }
+    }
+    const addActiveTsunamis = () => {
+        if(statusStore.isActive.jmaTsunami) {
+            addBounds(collectStrokedAreaBounds(jpTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
+        }
+        if(statusStore.isActive.nmefcTsunami) {
+            addBounds(collectStrokedAreaBounds(cnTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
+        }
+    }
+    const addEewsAndNetworks = () => {
+        map.eachLayer(layer => {
+            const isDetectionGrid = getGridNetworkRelation(layer.options.pane) &&
+                layer.options.isGridCanvasLayer && layer.hasGrid?.()
+            if(isDetectionGrid) stableMode = true
+            if(layer.options.pane == 'eewMarkerPane' || isDetectionGrid) addLayer(layer)
+        })
+        for(const event of activeEewList) {
+            if(event.sWaveFill && shouldIncludeEewSWaveBounds(event.eqMessage.source, statusStore.isActive)) {
+                addLayer(event.sWaveFill)
+            }
+        }
+    }
+
+    switch(menuId.value) {
+        case 'eqlists': {
+            if(historyList.length > 0) {
+                // 历史查看优先；没有有效目标时，由统一的默认视野处理。
+                map.eachLayer(layer => {
+                    if(layer.options.pane == 'historyMarkerPane' || layer.options.pane?.includes('intReportStationPane')) {
+                        addLayer(layer)
+                    }
+                })
+                addBounds(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
+            }
+            else if(tempEqlists.value) {
+                // 临时聚焦只选择指定来源，解除海啸时可使用该来源的完整底图。
+                const source = tempEqlists.value
+                if(source == 'jmaTsunami' || source == 'nmefcTsunami') {
+                    const tsunamiMap = source == 'jmaTsunami' ? jpTsunamiBaseMap : cnTsunamiBaseMap
+                    if(statusStore.isActive[source]) {
+                        addBounds(collectStrokedAreaBounds(tsunamiMap, tsunamiBaseMapDefaultStroke))
+                    }
+                    if(focusTargets.length == 0 && statusStore.tsunamiMessage[source].status === 0) {
+                        addLayer(tsunamiMap)
+                    }
+                }
+                else {
+                    const events = activeEqlistList.value.filter(event => event.eqMessage.source == source)
+                    if(events.length > 0) {
+                        addEqlists(events)
+                        addBounds(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
+                    }
+                }
+            }
+            else if(activeEqlistList.value.length > 0 || statusStore.isActive.jmaTsunami || statusStore.isActive.nmefcTsunami) {
+                if(activeEqlistList.value.length > 0) {
+                    addEqlists(activeEqlistList.value)
+                    addBounds(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
+                }
+                addActiveTsunamis()
+            }
+            else {
+                // 没有活跃事件时，优先选择指定地域内的震中和烈度区域。
+                const outsideTargets = []
+                map.eachLayer(layer => {
+                    if(layer.options.pane != 'eqlistMarkerPane' || !layer.getLatLng) return
+                    const latLng = getLayerViewTarget(layer)
+                    if(!latLng) return
+                    const { lat, lng } = latLng
+                    if(
+                        lat >= 18 && lat <= 54 && lng >= 73 && lng <= 149
+                        ||
+                        lat >= 3 && lat <= 18 && lng >= 107 && lng <= 120
+                    ) {
+                        focusTargets.push(latLng)
+                    }
+                    else {
+                        outsideTargets.push(latLng)
+                    }
+                })
+                addBounds(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
+                if(focusTargets.length == 0) focusTargets.push(...outsideTargets)
+            }
+            break
+        }
+        case 'eews':
+            addEewsAndNetworks()
+            break
+        case 'main':
+        case 'settings':
+            addEewsAndNetworks()
+            if(focusTargets.length == 0) {
+                addEqlists(activeEqlistList.value)
+                addActiveTsunamis()
+            }
+            break
+    }
+    return { focusTargets, stableMode }
+}
 const setView = (force = false) => {
     if(!map || isDisposed) return
     if(document.visibilityState === 'visible') {
+        const { focusTargets, stableMode } = collectViewFocusTargets()
         const bounds = L.latLngBounds([])
-        let stableMode = false
-        //临时Eqlist
-        if(tempEqlists.value && menuId.value == 'eqlists' && historyList.length == 0) {
-            if(tempEqlists.value == 'jmaTsunami') {
-                if(statusStore.isActive.jmaTsunami) {
-                    bounds.extend(collectStrokedAreaBounds(jpTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
-                }
-                if(!bounds.isValid() && statusStore.tsunamiMessage.jmaTsunami.status === 0) {
-                    extendLayerBounds(bounds, jpTsunamiBaseMap)
-                }
-            }
-            else if(tempEqlists.value == 'nmefcTsunami') {
-                if(statusStore.isActive.nmefcTsunami) {
-                    bounds.extend(collectStrokedAreaBounds(cnTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
-                }
-                if(!bounds.isValid() && statusStore.tsunamiMessage.nmefcTsunami.status === 0) {
-                    extendLayerBounds(bounds, cnTsunamiBaseMap)
-                }
-            }
-            else if(activeEqlistList.value.length > 0) {
-                activeEqlistList.value.forEach(event=>{
-                    if(event.eqMessage.source == tempEqlists.value && event.isValidHypo) {
-                        bounds.extend(event.hypoLatLng)
-                    }
-                })
-                bounds.extend(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
-            }
-        }
-        else {
-            //Eew和SeisNet
-            if(menuId.value != 'eqlists') {
-                map.eachLayer(layer => {
-                    const isDetectionGrid = getGridNetworkRelation(layer.options.pane) &&
-                        layer.options.isGridCanvasLayer && layer.hasGrid?.()
-                    const shouldExtend = layer.options.pane == 'eewMarkerPane' || isDetectionGrid
-                    if(isDetectionGrid) stableMode = true
-                    if(shouldExtend) extendLayerBounds(bounds, layer)
-                })
-                activeEewList.forEach(event => {
-                    if(event.sWaveFill && shouldIncludeEewSWaveBounds(event.eqMessage.source, statusStore.isActive)) {
-                        extendLayerBounds(bounds, event.sWaveFill)
-                    }
-                })
-            }
-            //历史地震
-            if(!bounds.isValid() && menuId.value == 'eqlists' && historyList.length > 0) {
-                map.eachLayer(layer => {
-                    if(layer.options.pane == 'historyMarkerPane' || layer.options.pane?.includes('intReportStationPane')) {
-                        extendLayerBounds(bounds, layer)
-                    }
-                })
-                bounds.extend(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
-            }
-            //活跃的Eqlist和Tsunami
-            if(!bounds.isValid() && menuId.value != 'eews') {
-                if(statusStore.isActive.jmaTsunami) {
-                    bounds.extend(collectStrokedAreaBounds(jpTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
-                }
-                if(statusStore.isActive.nmefcTsunami) {
-                    bounds.extend(collectStrokedAreaBounds(cnTsunamiBaseMap, tsunamiBaseMapDefaultStroke))
-                }
-                if(activeEqlistList.value.length > 0) {
-                    activeEqlistList.value.forEach(event=>{
-                        if(event.isValidHypo){
-                            bounds.extend(event.hypoLatLng)
-                        }
-                    })
-                    bounds.extend(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
-                }
-            }
-            //不活跃的Eqlist
-            if(!bounds.isValid() && menuId.value == 'eqlists') {
-                const candidates = []
-                map.eachLayer(layer => {
-                    if(layer.options.pane == 'eqlistMarkerPane'){
-                        if(layer.getLatLng){
-                            const latLng = layer.getLatLng()
-                            const { lat, lng } = latLng
-                            if(
-                                lat >= 18 && lat <= 54 && lng >= 73 && lng <= 149
-                                ||
-                                lat >= 3 && lat <= 18 && lng >= 107 && lng <= 120
-                            ) {
-                                bounds.extend(latLng)
-                            }
-                            else {
-                                candidates.push(latLng)
-                            }
-                        }
-                    }
-                })
-                bounds.extend(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
-                if(!bounds.isValid()) {
-                    candidates.forEach(latLng => bounds.extend(latLng))
-                }
-            }
-        }
+        for(const target of focusTargets) bounds.extend(target)
         let targetCenter, targetZoom
         //应用bounds
         if(bounds.isValid()){
