@@ -132,7 +132,8 @@ const createDefaultSettings = () => {
             checkPrerelease: false,
             gameMode: false,
             autoRefresh: false,
-            displayTyphoon: false
+            displayTyphoon: false,
+            displayPageRunningTime: false
         },
         advancedSettings: {
             displayApiType: false,

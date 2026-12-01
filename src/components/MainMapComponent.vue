@@ -303,6 +303,9 @@
                         <div v-if="statusStore.activeP2pquakeSources.length > 0" :class="'s' + webSocketStatus.p2pquake.readyState">P2PQ{{ webSocketStatus.p2pquake.urlIndex ? '(B)' : '' }}</div>
                         <div v-if="accessStore.canUse('gqEew') && statusStore.isApiEnabled('gqEew', 'globalquake')" :class="'s' + webSocketStatus.gq.readyState">GQ{{ webSocketStatus.gq.urlIndex ? '(B)' : '' }}</div>
                     </div>
+                    <div class="update-time" v-if="settingsStore.mainSettings.displayPageRunningTime">
+                        运行时间: {{ pageRunningTimeText }}
+                    </div>
                     <div class="update-time" v-if="settingsStore.mainSettings.displayClock" @dblclick="resetSeisNetDelay">
                         当前时间: {{ currentTimeText }} (UTC{{ formatTimeZone(systemTimeZone) }})
                     </div>
@@ -425,6 +428,15 @@ const settingsStore = useSettingsStore()
 const accessStore = useAccessStore()
 const timeStore = useTimeStore()
 const currentTimeText = computed(() => stampToTime(timeStore.currentTimeStamp, systemTimeZone))
+const pageStartedAt = Date.now()
+const pageRunningTimeTick = ref(pageStartedAt)
+const pageRunningTimeText = computed(() => {
+    const totalSeconds = Math.floor((pageRunningTimeTick.value - pageStartedAt) / 1000)
+    const hours = String(Math.floor(totalSeconds / 3600)).padStart(2, '0')
+    const minutes = String(Math.floor(totalSeconds / 60) % 60).padStart(2, '0')
+    const seconds = String(totalSeconds % 60).padStart(2, '0')
+    return `${hours}:${minutes}:${seconds}`
+})
 let map, jpEewBaseMap, krEewBaseMap, cnEewBaseMap, jpTsunamiBaseMap, cnTsunamiBaseMap, labelLayer1, labelLayer2, terminatorLayer, terminatorFillLayer, cnFaultBaseMap
 let eewBaseGroup, tsunamiBaseGroup
 let userPane, eewMarkerPane, eqlistMarkerPane, eewReachPane, historyMarkerPane, wavePane, waveFillPane, taiwanGridPane, niedGridPane, kmaGridPane, eewBasePane, tsunamiBasePane, labelPane1, labelPane2
@@ -913,6 +925,7 @@ onMounted(()=>{
     intervalEvents()
     mainInterval = setInterval(() => {
         intervalEvents()
+        pageRunningTimeTick.value = Date.now()
     }, 500);
     document.addEventListener('keydown', handleKeydown)
 })
