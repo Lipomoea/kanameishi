@@ -406,7 +406,7 @@ import { getGridNetworkRelation, shouldDisplayNetworkGrid, shouldIncludeEewSWave
 import { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds } from '@/features/map/MapViewBounds';
 import EqlistComponent from './EqlistComponent.vue';
 import SettingsComponent from './SettingsComponent.vue';
-import { verifyUpToDate, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, stampToTime, systemTimeZone } from '@/utils/Utils';
+import { calcPassedTime, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, msToTime, stampToTime, systemTimeZone } from '@/utils/Utils';
 import { topojsonUrls } from '@/utils/Urls';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
 import { mergeJmaHistoryAreas } from '@/features/history/JmaEarthquakeDetail';
@@ -428,15 +428,7 @@ const settingsStore = useSettingsStore()
 const accessStore = useAccessStore()
 const timeStore = useTimeStore()
 const currentTimeText = computed(() => stampToTime(timeStore.currentTimeStamp, systemTimeZone))
-const pageStartedAt = Date.now()
-const pageRunningTimeTick = ref(pageStartedAt)
-const pageRunningTimeText = computed(() => {
-    const totalSeconds = Math.floor((pageRunningTimeTick.value - pageStartedAt) / 1000)
-    const hours = String(Math.floor(totalSeconds / 3600)).padStart(2, '0')
-    const minutes = String(Math.floor(totalSeconds / 60) % 60).padStart(2, '0')
-    const seconds = String(totalSeconds % 60).padStart(2, '0')
-    return `${hours}:${minutes}:${seconds}`
-})
+const pageRunningTimeText = computed(() => msToTime(timeStore.pageRunningTime))
 let map, jpEewBaseMap, krEewBaseMap, cnEewBaseMap, jpTsunamiBaseMap, cnTsunamiBaseMap, labelLayer1, labelLayer2, terminatorLayer, terminatorFillLayer, cnFaultBaseMap
 let eewBaseGroup, tsunamiBaseGroup
 let userPane, eewMarkerPane, eqlistMarkerPane, eewReachPane, historyMarkerPane, wavePane, waveFillPane, taiwanGridPane, niedGridPane, kmaGridPane, eewBasePane, tsunamiBasePane, labelPane1, labelPane2
@@ -925,7 +917,6 @@ onMounted(()=>{
     intervalEvents()
     mainInterval = setInterval(() => {
         intervalEvents()
-        pageRunningTimeTick.value = Date.now()
     }, 500);
     document.addEventListener('keydown', handleKeydown)
 })
@@ -1287,6 +1278,10 @@ watchEffect(() => {
     if(niedGridPane) niedGridPane.style.opacity = blinkOpac * menuOpac * (shouldDisplayNetworkGrid('niedGridPane', statusStore.isActive, alwaysDisplayGrid) ? 1 : 0)
     if(kmaGridPane) kmaGridPane.style.opacity = blinkOpac * menuOpac * (shouldDisplayNetworkGrid('kmaGridPane', statusStore.isActive, alwaysDisplayGrid) ? 1 : 0)
 })
+const verifyUpToDate = (time, timeZone, interval) => {
+    if (!time || !Number.isFinite(timeZone) || !interval) return
+    return calcPassedTime(time, timeZone) <= interval
+}
 const intervalEvents = ()=>{
     blinkStatus.value = !blinkStatus.value
     tsunamiFlickerCounter = (tsunamiFlickerCounter + 1) % 6

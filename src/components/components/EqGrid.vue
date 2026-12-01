@@ -17,7 +17,7 @@
 
 <script setup>
 import { onBeforeUnmount, ref, reactive, computed, watch, inject } from 'vue';
-import { formatText, msToTime, calcPassedTime, judgeSameEvent, calcTimeDiff, formatCsis, formatTimeZone } from '@/utils/Utils';
+import { msToTime, calcPassedTime, judgeSameEvent, calcTimeDiff, formatCsis, formatTimeZone } from '@/utils/Utils';
 import { EewEvent, EqlistEvent, ignoredIds } from '@/classes/EewEqlistClasses';
 import { useTimeStore } from '@/stores/time';
 import { useStatusStore } from '@/stores/status';
@@ -39,6 +39,7 @@ const timeStore = useTimeStore()
 const statusStore = useStatusStore()
 const settingsStore = useSettingsStore()
 const eqMessage = computed(()=>statusStore.eqMessage[props.source])
+const formatText = text => text || 'N/A'
 const originTimeText = computed(() => {
     const text = eqMessage.value.originTimeText.replace(/ \(JST\)$/, '')
     return text ? `${text} (UTC${formatTimeZone(eqMessage.value.timeZone)})` : ''

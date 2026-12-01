@@ -9,11 +9,13 @@ const normalCalibrationInterval = 600 * 1000
 const fastCalibrationInterval = 60 * 1000
 const fastCalibrationOffsetThreshold = 3 * 1000
 const timeUpdateInterval = 500
+const pageStartedAt = performance.now()
 
 export const useTimeStore = defineStore('timeStore', {
     state: () => ({
         currentTimeStamp: 0,
         offset: 0,
+        pageRunningTime: 0,
     }),
     actions: {
         updateTime() {
@@ -23,16 +25,25 @@ export const useTimeStore = defineStore('timeStore', {
             const delay = Math.ceil(timeUpdateInterval - now % timeUpdateInterval)
             this.updateTimeout = setTimeout(() => this.updateTime(), delay)
         },
+        updatePageRunningTime() {
+            clearTimeout(this.pageRunningTimeout)
+            const elapsed = performance.now() - pageStartedAt
+            this.pageRunningTime = elapsed
+            const delay = Math.ceil(1000 - elapsed % 1000)
+            this.pageRunningTimeout = setTimeout(() => this.updatePageRunningTime(), delay)
+        },
         startUpdatingTime() {
             this.stopUpdatingTime()
             const generation = calibrationGeneration
             this.calibrateOffset()
             this.updateTime()
+            this.updatePageRunningTime()
             this.scheduleCalibration(generation, 5000)
         },
         stopUpdatingTime() {
             calibrationGeneration++
             clearTimeout(this.updateTimeout);
+            clearTimeout(this.pageRunningTimeout);
             clearTimeout(this.calibrateTimeout);
         },
         scheduleCalibration(generation, interval) {

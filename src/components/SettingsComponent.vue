@@ -960,6 +960,10 @@
                             <el-switch v-model="settingsStore.mainSettings.displayClock" />
                         </div>
                         <div class="switch-full">
+                            <span>显示运行时间</span>
+                            <el-switch v-model="settingsStore.mainSettings.displayPageRunningTime" />
+                        </div>
+                        <div class="switch-full">
                             <span>显示中国断层</span>
                             <el-switch v-model="settingsStore.mainSettings.displayCnFault" />
                         </div>
@@ -970,10 +974,6 @@
                         <div class="switch-full">
                             <span>显示台风信息</span>
                             <el-switch v-model="settingsStore.mainSettings.displayTyphoon" />
-                        </div>
-                        <div class="switch-full">
-                            <span>显示运行时间</span>
-                            <el-switch v-model="settingsStore.mainSettings.displayPageRunningTime" />
                         </div>
                     </div>
                 </div>

@@ -110,6 +110,7 @@ const createDefaultSettings = () => {
             displayPlaceName: false,
             placeNameOnHover: false,
             displayClock: false,
+            displayPageRunningTime: false,
             displayCnFault: false,
             displayTerminator: false,
             useRomanCsis: true,
@@ -132,8 +133,7 @@ const createDefaultSettings = () => {
             checkPrerelease: false,
             gameMode: false,
             autoRefresh: false,
-            displayTyphoon: false,
-            displayPageRunningTime: false
+            displayTyphoon: false
         },
         advancedSettings: {
             displayApiType: false,

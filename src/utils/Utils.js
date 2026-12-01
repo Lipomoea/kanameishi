@@ -67,15 +67,10 @@ export const formatNumber = (value, digit) => {
     return "N/A";
   }
 };
-export const formatText = text => {
-  if (text) {
-    return text;
-  } else {
-    return "N/A";
-  }
-};
 export const msToTime = duration => {
-  if (!duration) return;
+  if (!Number.isFinite(duration)) return;
+  const sign = duration < 0 ? "-" : "";
+  duration = Math.abs(duration);
   let seconds = Math.floor((duration / 1000) % 60);
   let minutes = Math.floor((duration / (1000 * 60)) % 60);
   let hours = Math.floor((duration / (1000 * 60 * 60)) % 24);
@@ -85,7 +80,7 @@ export const msToTime = duration => {
   minutes = minutes < 10 ? "0" + minutes : minutes;
   seconds = seconds < 10 ? "0" + seconds : seconds;
 
-  return days + "d " + hours + ":" + minutes + ":" + seconds;
+  return sign + days + "天 " + hours + ":" + minutes + ":" + seconds;
 };
 export const timeToStamp = (time, timeZone) => {
   if (!time) return 0;
@@ -113,10 +108,6 @@ export const calcPassedTime = (time, timeZone) => {
   let stamp1 = timeStore.getTimeStamp();
   let stamp2 = timeToStamp(time, timeZone);
   return stamp1 - stamp2;
-};
-export const verifyUpToDate = (time, timeZone, interval) => {
-  if (!time || !Number.isFinite(timeZone) || !interval) return;
-  return calcPassedTime(time, timeZone) <= interval;
 };
 export const calcTimeDiff = (time1, timeZone1, time2, timeZone2) => {
   if (
