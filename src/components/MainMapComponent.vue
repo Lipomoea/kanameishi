@@ -847,8 +847,8 @@ onMounted(()=>{
         if(newVal) {
             const update = () => {
                 const time = new Date(timeStore.getTimeStamp())
-                terminatorLayer?.setTime(time)
-                terminatorFillLayer?.setTime(time)
+                terminatorLayer.setTime(time)
+                terminatorFillLayer.setLatLngs(terminatorLayer.getLatLngs())
             }
             const time = new Date(timeStore.getTimeStamp())
             terminatorLayer = terminator({
@@ -860,13 +860,12 @@ onMounted(()=>{
                 interactive: false,
                 time
             }).addTo(map)
-            terminatorFillLayer = terminator({
+            terminatorFillLayer = L.polygon(terminatorLayer.getLatLngs(), {
                 fillColor: 'black',
                 fillOpacity: 0.25,
                 stroke: false,
                 pane: 'terminatorFillPane',
                 interactive: false,
-                time
             }).addTo(map)
             terminatorUpdateTimer = setTimeout(update, 6000);
             terminatorInterval = setInterval(update, 30000);
