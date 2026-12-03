@@ -56,7 +56,7 @@ const niedUpdateTime = inject('niedUpdateTime')
 const niedPeriodMaxShindo = inject('niedPeriodMaxShindo')
 const niedPeriodBarClass = inject('niedPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
-const smartSetView = inject('smartSetView')
+const setView = inject('setView')
 const activeEewList = inject('activeEewList')
 let periodMaxLevel = -1
 const handleVisibilityChange = () => {
@@ -448,7 +448,7 @@ const renderInferredHypocenters = results => {
             }
         })
     layoutInferredHypocenterLabels()
-    smartSetView()
+    setView()
 }
 const layoutInferredHypocenterLabels = () => {
     if(!inferredHypocenterMap) return
@@ -939,7 +939,7 @@ watch(() => isNetworkPeriodActive('niedNet', statusStore.isActive), newVal=>{
         niedPeriodMaxShindo.value = getShindoFromLevel(periodMaxLevel)
     }
 }, { immediate: true })
-watch(() => grids.value.length, () => smartSetView())
+watch(() => grids.value.length, () => setView())
 watch(
     () => isNiedHypoInfEnabled(),
     enabled => {

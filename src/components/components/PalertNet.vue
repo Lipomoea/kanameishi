@@ -67,7 +67,7 @@ const palertUpdateTime = inject('palertUpdateTime')
 const palertPeriodMaxShindo = inject('palertPeriodMaxShindo')
 const palertPeriodBarClass = inject('palertPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
-const smartSetView = inject('smartSetView')
+const setView = inject('setView')
 const activeEewList = inject('activeEewList')
 let periodMaxLevel = -1
 let pendingRender = false
@@ -338,7 +338,7 @@ const renderInferredHypocenters = results => {
     }
     layoutInferredHypocenterLabels()
     statusStore.isActive.palertInfHypo = visible.length > 0
-    smartSetView()
+    setView()
 }
 const createInferredWaveLayers = (latLng, result) => {
     const frameStamp = latestFrameStamp

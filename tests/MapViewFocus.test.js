@@ -21,7 +21,7 @@ const boundsHelpers = evaluate(withoutImports(read('src/features/map/MapViewBoun
 const networkHelpers = evaluate(withoutImports(read('src/features/eew/EewNetworkRelations.js')) +
     '\nreturn { getGridNetworkRelation, shouldIncludeEewSWaveBounds };', {})
 const component = read('src/components/MainMapComponent.vue')
-const focusSource = component.slice(component.indexOf('const collectViewFocusTargets ='), component.indexOf('const smartSetView ='))
+const focusSource = component.slice(component.indexOf('const collectViewFocusTargets ='), component.indexOf('const setView ='))
 
 const marker = (pane, coordinates) => ({ options: { pane }, getLatLng: () => L.latLng(coordinates) })
 const area = (corners, options = {}) => ({ options, getBounds: () => L.latLngBounds(corners) })
@@ -39,21 +39,28 @@ const grid = (pane = 'taiwanGridPane', hasGrid = true) => ({
 })
 
 const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [], eews = [], layers = [],
-    active = {}, messages = {}, filled = group(), jp = group(), cn = group(), alwaysFocusTsunami = false } = {}) => {
-    let fittedBounds, appliedView
+    active = {}, messages = {}, filled = group(), jp = group(), cn = group(), alwaysFocusTsunami = false,
+    drawerOpen = false, currentZoom = 6 } = {}) => {
+    let fittedBounds, fitOptions, appliedView
     const mainSettings = { defaultZoom: 6, alwaysFocusTsunami }
     const map = {
         eachLayer: callback => layers.forEach(callback),
-        _getBoundsCenterZoom(bounds) {
+        _getBoundsCenterZoom(bounds, options) {
             fittedBounds = bounds
+            fitOptions = options
             return { center: bounds.getCenter(), zoom: 8 }
         },
-        getCenter: () => ({ lat: -80, lng: -170 }), getZoom: () => 6,
-        getBounds: () => ({ contains: () => false }),
+        getCenter: () => ({ lat: -80, lng: -170 }), getZoom: () => currentZoom,
+        getBounds: () => L.latLngBounds([[0, 0], [80, 120]]),
+        getSize: () => ({ x: 1200, y: 800 }),
+        containerPointToLatLng: ([x, y]) => L.latLng((800 - y) / 10, x / 10),
+        project: ({ lat, lng }) => ({ add: ([x, y]) => ({ x: lng * 10 + x, y: -lat * 10 + y }) }),
+        unproject: ({ x, y }) => L.latLng(-y / 10, x / 10),
     }
-    const state = evaluate(focusSource + '\nreturn { collectViewFocusTargets, setView };', {
+    const state = evaluate(focusSource + '\nreturn { collectViewFocusTargets, applyAutoView };', {
         L, ...boundsHelpers, ...networkHelpers, map,
         menuId: { value: menu }, tempEqlists: { value: temporary }, historyList: history,
+        isDrawerOpen: { value: drawerOpen }, drawerWidth: 400,
         activeEqlistList: { value: earthquakes }, activeEewList: eews,
         statusStore: { isActive: active, tsunamiMessage: {
             jmaTsunami: { status: 1 }, nmefcTsunami: { status: 1 }, ...messages,
@@ -70,8 +77,8 @@ const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [
         fittedBounds = undefined
         appliedView = undefined
         const selection = state.collectViewFocusTargets()
-        state.setView()
-        return { ...selection, fittedBounds, appliedView }
+        state.applyAutoView()
+        return { ...selection, fittedBounds, fitOptions, appliedView }
     }
     return { ...updateView(), mainSettings, updateView }
 }
@@ -255,4 +262,31 @@ test('tsunami focus defaults off and settings restoration preserves explicit boo
         store.setMainSettings(JSON.stringify(saved))
         assert.equal(store.mainSettings.alwaysFocusTsunami, expected)
     }
+})
+
+test('drawer reserves its final width in bounds fitting without resizing the map', () => {
+    for(const drawerOpen of [false, true]) {
+        const result = setup({ drawerOpen, earthquakes: [earthquake('jmaEqlist', [36, 137])] })
+        assert.deepEqual(result.fitOptions, {
+            paddingTopLeft: [50, 50], paddingBottomRight: [drawerOpen ? 450 : 50, 50], maxZoom: 8,
+        })
+    }
+})
+
+test('default location is centered in the map area outside the drawer', () => {
+    const result = setup({ drawerOpen: true })
+    assert.equal(result.appliedView.zoom, 6)
+    assert.equal(result.appliedView.center.lat, 38.1)
+    assert.equal(result.appliedView.center.lng, 124.6, '200 projected pixels offset the full map center')
+    assertDefault(setup())
+})
+
+test('stable network focus excludes geometry hidden behind the drawer', () => {
+    const covered = { options: { pane: 'niedGridPane', isGridCanvasLayer: true }, hasGrid: () => true,
+        getBounds: () => L.latLngBounds([[30, 90], [40, 95]]) }
+    const visible = { ...covered, getBounds: () => L.latLngBounds([[30, 60], [40, 70]]) }
+    const options = { menu: 'settings', drawerOpen: true, currentZoom: 8 }
+    assert.ok(setup({ ...options, layers: [covered] }).appliedView, 'covered targets require recentering')
+    assert.equal(setup({ ...options, layers: [visible] }).appliedView, undefined, 'visible targets remain stable')
+    assert.equal(setup({ ...options, drawerOpen: false, layers: [covered] }).appliedView, undefined)
 })

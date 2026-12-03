@@ -24,7 +24,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     const provided = {
         niedUpdateTime: ref('1970-01-01 09:00:00'), niedMaxShindo: ref('?'),
         niedPeriodMaxShindo: ref('?'), niedPeriodBarClass: ref('gray'), activeEewList: ref([]),
-        smartSetView() {}, handleTempEqlists() {},
+        setView() {}, handleTempEqlists() {},
     }
     const mounted = [], unmounted = [], requests = [], dataRequests = [], created = [], updates = [], distances = []
     const timers = new Map()

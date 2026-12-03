@@ -133,7 +133,7 @@ const createHistoryEnvironment = () => {
     const source = read('src/classes/EewEqlistClasses.js').split('export class HistoryEvent ')[1]
     const HistoryEvent = new Function('EqlistEvent', 'statusStore', 'markRaw', 'jmaSeisIntLoc', 'JmaReportStation', 'getShindoRank', 'settingsStore',
         'return class HistoryEvent ' + source)(class {
-        constructor(map, eqMessage, unused, smartSetView) { Object.assign(this, { map, eqMessage, smartSetView }) }
+        constructor(map, eqMessage, unused, setView) { Object.assign(this, { map, eqMessage, setView }) }
         removeMark() {}
     }, {}, markRaw, { '芦北町芦北': { location: [32.3, 130.5] } }, JmaReportStation, shindoUtils.getShindoRank, settings)
     const history = reactive([])
@@ -188,7 +188,7 @@ test('history station setting immediately clears markers and restores JMA from d
     assert.ok(start >= 0 && end > start)
     const scope = effectScope()
     t.after(() => scope.stop())
-    scope.run(() => new Function('watch', 'settingsStore', 'historyList', 'statusStore', 'smartSetView', component.slice(start, end))(
+    scope.run(() => new Function('watch', 'settingsStore', 'historyList', 'statusStore', 'setView', component.slice(start, end))(
         watch, settings, history, { getIrDetail: id => requested.push(id) }, () => {}))
 
     settings.mainSettings.displayHistoryStations = false

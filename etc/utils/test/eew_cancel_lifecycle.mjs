@@ -56,7 +56,7 @@ const createHarness = (source = 'jmaEew') => {
         calcPassedTime: time => now - Date.parse(time), ignoredIds, activeEewList,
         judgeSameEvent: new Function(`${judgeSource}\nreturn judgeSameEvent;`)(),
         statusStore, settingsStore, props: { source }, reactive, EewEvent,
-        handleTempEqlists() {}, smartSetView() {},
+        handleTempEqlists() {}, setView() {},
         setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake
     }
     const stop = new Function(...Object.keys(watcherDependencies),

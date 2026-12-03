@@ -1,6 +1,6 @@
 <template>
     <div class="outer">
-        <div class="container">
+        <div class="container" :class="{ 'drawer-open': isDrawerOpen }" :style="{ '--drawer-width': `${drawerWidth}px` }">
             <div class="mapContainer">
                 <div id="mainMap" @wheel.passive="handleManual" @dblclick="handleManual"></div>
                 <div class="eewList">
@@ -378,9 +378,9 @@
                     </el-menu-item>
                 </el-menu>
             </div>
-            <div class="drawer" ref="drawer" v-show="menuId == 'eqlists' && !settingsStore.mainSettings.hideDrawer || menuId == 'settings'">
-                <EqlistComponent v-show="menuId == 'eqlists'" />
-                <SettingsComponent v-show="menuId == 'settings'" />
+            <div class="drawer" ref="drawer" :inert="!isDrawerOpen" :aria-hidden="!isDrawerOpen">
+                <EqlistComponent v-show="drawerMenuId == 'eqlists'" />
+                <SettingsComponent v-show="drawerMenuId == 'settings'" />
             </div>
             <transition name="dialog-fade">
                 <div class="statusContainer" v-show="statusStore.showStatusPanel">
@@ -396,7 +396,7 @@ import L from 'leaflet';
 import 'leaflet.vectorgrid';
 import 'leaflet/dist/leaflet.css';
 import '@/assets/background.css';
-import { ref, reactive, computed, onMounted, onBeforeUnmount, onUnmounted, watch, watchEffect, provide } from 'vue';
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch, watchEffect, provide } from 'vue';
 import { HomeFilled, FullScreen, WarnTriangleFilled, InfoFilled, Setting } from '@element-plus/icons-vue';
 import { eewSources, eqlistSources, seisNetSources, getProviderLabel, tsunamiSources, useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
@@ -448,7 +448,7 @@ const handleTempEqlists = (time, source = '') => {
         tempEqlists.value = source
         tempEqlistsTimer = setTimeout(() => {
             tempEqlists.value = ''
-            smartSetView()
+            setView()
         }, time);
     }
     else {
@@ -482,6 +482,14 @@ const defaultMenuId = computed(() => {
 })
 const menuId = ref(defaultMenuId.value)
 provide('menuId', menuId)
+const drawerWidth = 400
+const isDrawerOpen = computed(() => menuId.value == 'settings' ||
+    menuId.value == 'eqlists' && !settingsStore.mainSettings.hideDrawer)
+const drawerMenuId = ref('eqlists')
+watch([isDrawerOpen, menuId], ([open, menu]) => {
+    // Keep the outgoing panel's contents in place until it has slid off screen.
+    if(open) drawerMenuId.value = menu
+}, { immediate: true })
 let autoZoomTimer
 let firstMsg = false
 const blinkStatus = ref(false)
@@ -501,6 +509,7 @@ const currentEqlistInfoPage = computed(() => tempEqlistInfoPage.value ?? Math.fl
 const currentEqlistInfoItems = computed(() => displayEqlistList.value.slice(eventsPerPage.value * currentEqlistInfoPage.value, eventsPerPage.value * (currentEqlistInfoPage.value + 1)))
 const handleManual = ()=>{
     isAutoZoom.value = false
+    clearPendingFocus()
     clearViewTarget()
     clearTimeout(autoZoomTimer)
     autoZoomTimer = setTimeout(() => {
@@ -515,10 +524,7 @@ const handleMenu = (index)=>{
     const shouldHandleHome = menuId.value == index
     if(shouldHandleHome && index == 'eqlists' && isAutoZoom.value) settingsStore.mainSettings.hideDrawer = !settingsStore.mainSettings.hideDrawer
     menuId.value = index
-    setTimeout(() => {
-        map.invalidateSize()
-        if(shouldHandleHome || isAutoZoom.value) handleHome()
-    }, 0);  //语句推迟到容器大小变化后再执行
+    if(shouldHandleHome || isAutoZoom.value) handleHome()
 }
 provide('handleHome', handleHome)
 const drawer = ref(null)
@@ -582,7 +588,7 @@ watch(() => settingsStore.mainSettings.displayHistoryStations, enabled => {
         else if(event.eqMessage.jmaEventId) event.createJmaStations()
         else if(event.eqMessage.intReportId) statusStore.getIrDetail(event.eqMessage.intReportId)
     }
-    if(historyList.length > 0) smartSetView()
+    if(historyList.length > 0) setView()
 })
 watch([
     () => `${activeEewList.length}|${displayEqlistList.value.length}|${menuId.value}`,
@@ -674,9 +680,8 @@ let isDisposed = false
 const mapLoadWatchStops = new Set()
 const trackMapLoadWatch = stop => mapLoadWatchStops.add(stop)
 const handleVisibilityChange = () => {
-    if (document.visibilityState === 'visible' && pendingSetView) {
-        pendingSetView = false
-        setView(true)
+    if (document.visibilityState === 'visible' && pendingMapUpdate) {
+        requestMapUpdate()
     }
 }
 onMounted(()=>{
@@ -871,13 +876,11 @@ onMounted(()=>{
             terminatorInterval = setInterval(update, 30000);
         }
     }, { immediate: true })
+    watch([menuId, isDrawerOpen], () => requestMapUpdate({ focus: isAutoZoom.value }))
     watch(defaultMenuId, newVal => {
         if(menuId.value != 'settings' && isAutoZoom.value) {
             menuId.value = newVal
-            setTimeout(() => {
-                map.invalidateSize()
-                setView(true)
-            }, 0);
+            setView(true)
         }
     }, { immediate: true })
     watchEffect(() => {
@@ -893,7 +896,7 @@ onMounted(()=>{
     watch(menuId, (newVal) => {
         clearHistoryList()
         simpleIcon.value = newVal == 'eqlists'
-        drawer.value.scrollTop = 0
+        if(isDrawerOpen.value) drawer.value.scrollTop = 0
         if(newVal == 'eews'){
             eqlistMarkerPane.style.opacity = 0.3
             tsunamiBasePane.style.opacity = 0.3 * (tsunamiFlickerCounter ? 1 : 0)
@@ -928,9 +931,6 @@ function handleKeydown(event) {
             case 'd':
             case 'D':
                 settingsStore.mainSettings.hideDrawer = !settingsStore.mainSettings.hideDrawer
-                setTimeout(() => {
-                    map.invalidateSize()
-                }, 0);
                 break
             case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight':
                 handleManual()
@@ -1142,7 +1142,7 @@ const loadMaps = async (retries = 0) => {
                     fillColor: classNameColors[className] || eewBaseMapDefaultFill
                 })
             })
-            if(menuId.value === 'eqlists' && historyList.length > 0) smartSetView()
+            if(menuId.value === 'eqlists' && historyList.length > 0) setView()
         }, { deep: true, immediate: true }))
         if(settingsStore.advancedSettings.forceCalcInt){
             trackMapLoadWatch(watch(eewInfoList, newVal=>{
@@ -1220,7 +1220,7 @@ const loadMaps = async (retries = 0) => {
                 jpTsunamiBaseMap.setStyle(feature => ({
                     color: tsunamiColors[newVal[String(feature.properties.code)]?.className] || tsunamiBaseMapDefaultStroke
                 }))
-                smartSetView()
+                setView()
             }, { deep: true, immediate: true }))
         }
         if(settingsStore.isDataSourceEnabled('nmefcTsunami') && accessStore.canUse('nmefcTsunamiMap') && 'cn_tsunami' in topojsonUrls) {
@@ -1239,7 +1239,7 @@ const loadMaps = async (retries = 0) => {
                     cnTsunamiBaseMap.setStyle(feature => ({
                         color: tsunamiColors[newVal[feature.properties.name]?.className] || tsunamiBaseMapDefaultStroke
                     }))
-                    smartSetView()
+                    setView()
                 }, { deep: true, immediate: true }))
             }
             else {
@@ -1294,11 +1294,44 @@ const intervalEvents = ()=>{
 const setMapHeight = (height) => {
     const mapElement = map.getContainer()
     mapElement.style.height = height
-    setTimeout(() => {
-        map.invalidateSize()
-    }, 0);
+    requestMapUpdate()
 }
-let pendingSetView = false
+let pendingMapUpdate = null
+let mapUpdateScheduled = false
+let mapUpdateFrame = null
+const clearPendingFocus = () => {
+    if(!pendingMapUpdate) return
+    pendingMapUpdate.focus = false
+    pendingMapUpdate.force = false
+}
+const flushMapUpdate = () => {
+    mapUpdateFrame = null
+    mapUpdateScheduled = false
+    if(!map || isDisposed || document.visibilityState !== 'visible') return
+    const update = pendingMapUpdate
+    pendingMapUpdate = null
+    if(!update) return
+    // Update the viewport without shifting its contents; setView animates to the new target.
+    map.invalidateSize({ pan: false })
+    if(update.focus && isAutoZoom.value) applyAutoView(update.force)
+}
+const requestMapUpdate = ({ focus = false, force = false } = {}) => {
+    if(!map || isDisposed) return
+    pendingMapUpdate ??= { focus: false, force: false }
+    pendingMapUpdate.focus ||= focus
+    pendingMapUpdate.force ||= focus && force
+    if(mapUpdateScheduled || document.visibilityState !== 'visible') return
+    mapUpdateScheduled = true
+    // Finish Vue's menu, layout and layer updates before scheduling a single fit.
+    nextTick(() => {
+        if(isDisposed) return
+        if(document.visibilityState !== 'visible') {
+            mapUpdateScheduled = false
+            return
+        }
+        mapUpdateFrame = requestAnimationFrame(flushMapUpdate)
+    })
+}
 let largeZoomingTimer
 let viewTask = null
 const isSameView = (view, target) => {
@@ -1459,7 +1492,15 @@ const collectViewFocusTargets = () => {
     }
     return { focusTargets, stableMode }
 }
-const setView = (force = false) => {
+const getVisibleMapBounds = () => {
+    if(!isDrawerOpen.value) return map.getBounds()
+    const size = map.getSize()
+    return L.latLngBounds(
+        map.containerPointToLatLng([0, size.y]),
+        map.containerPointToLatLng([Math.max(0, size.x - drawerWidth), 0]),
+    )
+}
+const applyAutoView = (force = false) => {
     if(!map || isDisposed) return
     if(document.visibilityState === 'visible') {
         const { focusTargets, stableMode } = collectViewFocusTargets()
@@ -1469,7 +1510,8 @@ const setView = (force = false) => {
         //应用bounds
         if(bounds.isValid()){
             const target = map._getBoundsCenterZoom(bounds, {
-                padding: [50, 50],
+                paddingTopLeft: [50, 50],
+                paddingBottomRight: [50 + (isDrawerOpen.value ? drawerWidth : 0), 50],
                 maxZoom: 8
             })
             targetCenter = target.center
@@ -1490,10 +1532,14 @@ const setView = (force = false) => {
             const [lat, lng] = centerArr
             targetCenter = { lat, lng }
             targetZoom = settingsStore.mainSettings.defaultZoom
+            if(isDrawerOpen.value) {
+                const point = map.project(targetCenter, targetZoom).add([drawerWidth / 2, 0])
+                targetCenter = map.unproject(point, targetZoom)
+            }
         }
         const currCenter = map.getCenter()
         const currZoom = map.getZoom()
-        if(!force && stableMode && currZoom == targetZoom && map.getBounds().contains(bounds))
+        if(!force && stableMode && currZoom == targetZoom && getVisibleMapBounds().contains(bounds))
             return
         const target = { center: targetCenter, zoom: targetZoom }
         if(viewTask && isSameView(viewTask, target)) return
@@ -1514,16 +1560,9 @@ const setView = (force = false) => {
             applyMapView(targetCenter, targetZoom, true)
         }
     }
-    else {
-        pendingSetView = true
-    }
 }
-const smartSetView = (force = false) => {
-    setTimeout(() => {
-        if(isAutoZoom.value) setView(force)
-    }, 0);
-}
-provide('smartSetView', smartSetView)
+const setView = (force = false) => requestMapUpdate({ focus: true, force })
+provide('setView', setView)
 const loadBaseMap = (topojson, pane, isBaseMap = true, style = {
         color: '#ccc',
         fillColor: '#393939',
@@ -1577,10 +1616,7 @@ const resetDefaultMenuTimer = ()=>{
     defaultMenuTimer = setTimeout(() => {
         menuId.value = defaultMenuId.value
         statusStore.showStatusPanel = false
-        setTimeout(() => {
-            map.invalidateSize()
-            if(isAutoZoom.value) setView()
-        }, 0);
+        requestMapUpdate({ focus: isAutoZoom.value })
     }, 60 * 1000);
 }
 let autoZoomInterval
@@ -1591,6 +1627,7 @@ watch(isAutoZoom, (newVal)=>{
             setView()
         }, 1000);
     }
+    else clearPendingFocus()
 }, { immediate: true })
 const jmaWarnArea = computed(()=>{
     const jmaWarnArea = {}
@@ -1697,6 +1734,10 @@ const eewInfoList = computed(()=>{
 })
 onBeforeUnmount(()=>{
     isDisposed = true
+    if(mapUpdateFrame !== null) cancelAnimationFrame(mapUpdateFrame)
+    mapUpdateFrame = null
+    mapUpdateScheduled = false
+    pendingMapUpdate = null
     clearViewTarget()
     clearInterval(mainInterval)
     clearInterval(terminatorInterval)
@@ -1729,10 +1770,21 @@ onUnmounted(() => {
     width: 100%;
     height: 100%;
     .container{
+        --drawer-offset: 0px;
+        --drawer-duration: 300ms;
+        --drawer-easing: cubic-bezier(0.22, 1, 0.36, 1);
         width: 100%;
         height: 100%;
-        display: grid;
-        grid-template-columns: 1fr auto;
+        position: relative;
+        overflow: hidden;
+        &.drawer-open{
+            --drawer-offset: var(--drawer-width);
+            > .drawer{
+                visibility: visible;
+                pointer-events: auto;
+                transition-delay: 0s;
+            }
+        }
         .mapContainer{
             height: 100%;
             position: relative;
@@ -2196,13 +2248,24 @@ onUnmounted(() => {
                 background-color: #ffffff9f;
                 backdrop-filter: blur(4px);
             }
+            .menu, .bottom-right, .int-list{
+                transform: translateX(calc(0px - var(--drawer-offset)));
+                transition: transform var(--drawer-duration) var(--drawer-easing);
+            }
         }
         .drawer{
+            position: absolute;
+            top: 0;
+            right: 0;
             height: 100%;
-            width: 400px;
+            width: var(--drawer-width);
             overflow: auto;
-            z-index: 600;
+            z-index: 601;
             background-color: #fff;
+            transform: translateX(calc(var(--drawer-width) - var(--drawer-offset)));
+            visibility: hidden;
+            pointer-events: none;
+            transition: transform var(--drawer-duration) var(--drawer-easing), visibility 0s linear var(--drawer-duration);
         }
         
         .dialog-fade-enter-active {

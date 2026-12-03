@@ -23,7 +23,7 @@ const setup = (context, mapReady = true, Client) => {
     const provided = {
         kmaUpdateTime: ref('2026-11-04 10:00:00'), kmaMaxInt: ref('?'),
         kmaPeriodMaxInt: ref('?'), kmaPeriodBarClass: ref('gray'),
-        handleTempEqlists() {}, smartSetView() {},
+        handleTempEqlists() {}, setView() {},
     }
     const updates = []
     const timesDuringUpdate = []

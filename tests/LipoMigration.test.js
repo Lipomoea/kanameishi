@@ -992,7 +992,7 @@ test('USGS A -> B -> A metadata changes and stale/equal revisions cannot retrigg
     const update = new Function('timeToStamp', 'setTimeout', 'clearTimeout',
         'return ({' + classSource.slice(start, end) + '}).update')(timeToStamp, () => 0, () => {})
     const actions = []
-    const view = { eqMessage: {}, setMark() {}, smartSetView() {},
+    const view = { eqMessage: {}, setMark() {}, setView() {},
         handleActions() { actions.push({ ...this.eqMessage }) } }
     const deliver = (data, provider) => {
         store.setEqMessage('usgsEqlist', data, provider)
@@ -1137,8 +1137,8 @@ test('history map display supports JMA without a hypocenter and keeps equal IDs 
         bindTooltip(text) { tooltips.push(text) }, addTo() {},
     }) }
     class EqlistEvent {
-        constructor(map, eqMessage, unused, smartSetView) {
-            Object.assign(this, { map, eqMessage, smartSetView })
+        constructor(map, eqMessage, unused, setView) {
+            Object.assign(this, { map, eqMessage, setView })
         }
         removeMark() {}
     }
@@ -1151,7 +1151,7 @@ test('history map display supports JMA without a hypocenter and keeps equal IDs 
     const display = component.slice(component.indexOf('const displayIds'), component.indexOf('const createMockEew'))
     const dependencies = {
         statusStore, historyList, defaultEqMessage: {}, reactive, computed, HistoryEvent,
-        timeStore: { getTimeStamp: () => Date.parse('2026-11-04T02:00:00Z') }, stampToTime, smartSetView() {},
+        timeStore: { getTimeStamp: () => Date.parse('2026-11-04T02:00:00Z') }, stampToTime, setView() {},
     }
     const { displayOnMap, formatHistoryValue, displayIds } = new Function(...Object.keys(dependencies),
         helpers + display + '\nreturn { displayOnMap, formatHistoryValue, displayIds };')(...Object.values(dependencies))
@@ -1479,7 +1479,7 @@ test('CENC raw Excel rows render station coordinates, intensity and optional val
     const HistoryEvent = new Function('EqlistEvent', 'intReportStation', 'markRaw',
         'return class HistoryEvent ' + historySource)(class {}, intReportStation, markRaw)
     const history = Object.assign(Object.create(HistoryEvent.prototype), {
-        map, eqMessage: { intReportId: '20261104010203' }, smartSetView() {},
+        map, eqMessage: { intReportId: '20261104010203' }, setView() {},
     })
     history.renderAllStations = history.renderAllStations.bind(history)
     store.historyList = [markRaw(history)]

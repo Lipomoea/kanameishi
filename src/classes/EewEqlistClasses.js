@@ -56,7 +56,7 @@ let settingsStore, statusStore
 export const ignoredIds = {}
 
 export class EewEvent {
-    constructor(map, eqMessage, activeEewList, handleTempEqlists, smartSetView){
+    constructor(map, eqMessage, activeEewList, handleTempEqlists, setView){
         this.map = markRaw(map)
         if(!settingsStore) settingsStore = useSettingsStore()
         this.eqMessage = eqMessage
@@ -87,7 +87,7 @@ export class EewEvent {
         this.maxWaveRadius = 2000
         this.gradId = `sWaveGradient-${this.eqMessage.source}-${this.eqMessage.id}`
         this.handleTempEqlists = handleTempEqlists
-        this.smartSetView = smartSetView
+        this.setView = setView
     }
     removeMark(){
         if(this.hypoMarker && this.map.hasLayer(this.hypoMarker)) this.map.removeLayer(this.hypoMarker)
@@ -425,7 +425,7 @@ export class EewEvent {
                 this.drawWaves(true)
             }
             this.setMark()
-            this.smartSetView()
+            this.setView()
             if(
                 settingsStore.actionWhiteListArr.some(key => this.eqMessage.hypocenter.includes(key))
                 ||
@@ -580,7 +580,7 @@ export class EewEvent {
         clearTimeout(this.terminateTimer)
         clearTimeout(this.showMenuTimer)
         this.renderStop()
-        this.smartSetView()
+        this.setView()
         const index = this.activeEewList.indexOf(this)
         if(index >= 0) this.activeEewList.splice(index, 1)
         document.getElementById(this.gradId)?.remove()
@@ -588,11 +588,11 @@ export class EewEvent {
         this.eqMessage = null
         this.activeEewList = null
         this.handleTempEqlists = null
-        this.smartSetView = null
+        this.setView = null
     }
 }
 export class EqlistEvent {
-    constructor(map, eqMessage, handleTempEqlists, smartSetView){
+    constructor(map, eqMessage, handleTempEqlists, setView){
         this.map = markRaw(map)
         if(!settingsStore) settingsStore = useSettingsStore()
         this.eqMessage = eqMessage
@@ -601,7 +601,7 @@ export class EqlistEvent {
         this.showMenu = false
         this.hypoMarker = null
         this.handleTempEqlists = handleTempEqlists
-        this.smartSetView = smartSetView
+        this.setView = setView
     }
     update(eqMessage, time, isFirst = false){
         const reportStamp = eqMessage.reportTimeStamp ?? timeToStamp(eqMessage.reportTime, 0)
@@ -612,7 +612,6 @@ export class EqlistEvent {
             this.hypoLatLng = [this.eqMessage.lat, this.eqMessage.lng]
             this.isValidHypo = this.hypoLatLng.some(item => !!item)
             this.setMark()
-            this.smartSetView()
             if(time > 0){
                 this.handleActions()
                 this.isActive = true
@@ -621,6 +620,7 @@ export class EqlistEvent {
                     this.deactivate()
                 }, time);
             }
+            this.setView()
         }
     }
     setMark(){
@@ -713,12 +713,12 @@ export class EqlistEvent {
         this.isActive = false
         this.showMenu = false
         if(settingsStore.mainSettings.eqlistsDisplayMode == 1 && !this.isLatest) this.removeMark()
-        this.smartSetView()
+        this.setView()
     }
 }
 export class HistoryEvent extends EqlistEvent {
-    constructor(map, eqMessage, smartSetView, historyList){
-        super(map, eqMessage, null, smartSetView)
+    constructor(map, eqMessage, setView, historyList){
+        super(map, eqMessage, null, setView)
         if(!statusStore) statusStore = useStatusStore()
         this.historyList = historyList
         this.jmaDetail = null
@@ -744,7 +744,7 @@ export class HistoryEvent extends EqlistEvent {
         this.hypoLatLng = [this.eqMessage.lat, this.eqMessage.lng]
         this.isValidHypo = this.hypoLatLng.every(Number.isFinite) && this.hypoLatLng.some(item => !!item)
         this.setMark()
-        this.smartSetView()
+        this.setView()
         this.isActive = true
         if(this.eqMessage.jmaEventId) statusStore.getJmaDetail(this)
         else statusStore.getIrDetail(this.eqMessage?.intReportId)
@@ -780,7 +780,7 @@ export class HistoryEvent extends EqlistEvent {
             this.stations.push(station)
         })
         this.map.on('zoomend', this.renderAllStations)
-        this.smartSetView()
+        this.setView()
     }
     terminateStations() {
         this.map.off('zoomend', this.renderAllStations)
@@ -797,12 +797,12 @@ export class HistoryEvent extends EqlistEvent {
         this.isActive = false
         this.showMenu = false
         this.removeMark()
-        this.smartSetView()
+        this.setView()
         const index = this.historyList.indexOf(this)
         if(index >= 0) this.historyList.splice(index, 1)
         this.map = null
         this.eqMessage = null
-        this.smartSetView = null
+        this.setView = null
         this.historyList = null
     }
 }

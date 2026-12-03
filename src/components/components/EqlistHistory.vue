@@ -61,7 +61,7 @@ const statusStore = useStatusStore()
 const settingsStore = useSettingsStore()
 const timeStore = useTimeStore()
 
-const smartSetView = inject('smartSetView')
+const setView = inject('setView')
 const historyList = inject('historyList')
 const activeEewList = inject('activeEewList')
 
@@ -197,7 +197,7 @@ const displayOnMap = (item) => {
         eqMessage.depthText = '深度: ' + formatHistoryValue(eqMessage.depth, 0, 'km')
         eqMessage.reportTime = stampToTime(timeStore.getTimeStamp(), eqMessage.timeZone)
         if(!statusStore.map) return
-        const newEvent = reactive(new HistoryEvent(statusStore.map, eqMessage, smartSetView, historyList))
+        const newEvent = reactive(new HistoryEvent(statusStore.map, eqMessage, setView, historyList))
         historyList.unshift(newEvent)
         newEvent.update(eqMessage)
     }

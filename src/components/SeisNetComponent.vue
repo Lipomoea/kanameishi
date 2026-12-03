@@ -22,7 +22,7 @@ const settingsStore = useSettingsStore()
 const accessStore = useAccessStore()
 const statusStore = useStatusStore()
 const useStationCanvasRenderer = computed(() => !settingsStore.advancedSettings.fallbackSvgStationRender)
-const taiwanSeisNetLayers = new TaiwanSeisNetLayers(useStationCanvasRenderer, inject('smartSetView'))
+const taiwanSeisNetLayers = new TaiwanSeisNetLayers(useStationCanvasRenderer, inject('setView'))
 provide('taiwanSeisNetLayers', taiwanSeisNetLayers)
 const unwatchMap = watch(() => statusStore.map, map => taiwanSeisNetLayers.setMap(map), { immediate: true })
 onBeforeUnmount(() => {

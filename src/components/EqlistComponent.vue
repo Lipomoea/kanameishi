@@ -60,7 +60,9 @@ const smoothScrollToTop = () => {
     behavior: 'smooth'
   })
 }
-watch(() => menuId.value == 'eqlists', scrollToTop)
+watch(() => menuId.value == 'eqlists', active => {
+  if(active) scrollToTop()
+})
 
 </script>
 

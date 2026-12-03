@@ -33,7 +33,7 @@ const props = defineProps({
 
 const activeEewList = inject('activeEewList')
 const eqlistList = inject('eqlistList')
-const smartSetView = inject('smartSetView')
+const setView = inject('setView')
 const handleTempEqlists = inject('handleTempEqlists')
 const timeStore = useTimeStore()
 const statusStore = useStatusStore()
@@ -93,7 +93,7 @@ watch(eqMessage, (newVal)=>{
                     if(time > 0 && (settingsStore.actionWhiteListArr.some(key => newVal.hypocenter.includes(key)) || props.source != 'gqEew' 
                         || (settingsStore.mainSettings.gqActionMag == 0 || newVal.magnitude >= settingsStore.mainSettings.gqActionMag)
                     )) {
-                        const newEvent = reactive(new EewEvent(statusStore.map, Object.assign({}, newVal), activeEewList, handleTempEqlists, smartSetView))
+                        const newEvent = reactive(new EewEvent(statusStore.map, Object.assign({}, newVal), activeEewList, handleTempEqlists, setView))
                         activeEewList.unshift(newEvent)
                         newEvent.update(Object.assign({}, newVal), time, true)
                     }
@@ -117,7 +117,7 @@ watch(eqMessage, (newVal)=>{
         if(i == eqlistList.length){
             if(statusStore.map){
                 if(shouldUpdate) {
-                    const newEvent = reactive(new EqlistEvent(statusStore.map, Object.assign({}, newVal), handleTempEqlists, smartSetView))
+                    const newEvent = reactive(new EqlistEvent(statusStore.map, Object.assign({}, newVal), handleTempEqlists, setView))
                     eqlistList.unshift(newEvent)
                     newEvent.update(Object.assign({}, newVal), time, true)
                 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 const component = read('src/components/MainMapComponent.vue')
@@ -59,6 +60,12 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
         },
         getZoom() { return this._zoom }, getCenter() { return { ...this.center } },
         getBounds() { return { contains: () => this.containsBounds } },
+        containerWidth: 1200, cachedWidth: 1200,
+        invalidateSize() {
+            events.push('invalidateSize')
+            this.cachedWidth = this.containerWidth
+            return this
+        },
         _limitZoom: zoom => Math.max(2, Math.min(12, zoom)), _limitCenter: center => center,
         _nothingToAnimate: () => false,
         getZoomScale(zoom, from = this._zoom) { return 2 ** (zoom - from) },
@@ -127,11 +134,12 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
             mapLoadMessageTimer, mapLoadRetryTimer, defaultMenuTimer, tempEqlistsTimer;
         ${section('const handleManual =', 'const handleMenu =')}
         ${section('const handleVisibilityChange =', 'onMounted(')}
-        ${section('let pendingSetView =', "provide('smartSetView'")}
+        ${section('let pendingMapUpdate =', "provide('setView'")}
         ${section('onBeforeUnmount(()=>{', '</script>')}
-        return { setView, smartSetView, handleManual, handleHome, handleVisibilityChange }`
+        return { setView, applyAutoView, requestMapUpdate, handleManual, handleHome, handleVisibilityChange }`
     const state = evaluate(source, {
-        map, document, isAutoZoom, menuId, setTimeout, clearTimeout, clearInterval() {},
+        map, document, isAutoZoom, menuId, nextTick, setTimeout, clearTimeout, clearInterval() {},
+        isDrawerOpen: ref(false), drawerWidth: 400,
         requestAnimationFrame: callback => { frames.set(++id, callback); return id },
         cancelAnimationFrame: id => frames.delete(id),
         eewBaseGroup, tsunamiBaseGroup,
@@ -147,6 +155,7 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
     return {
         ...state, map, target, calls, events, timers, frames, document, menuId, isAutoZoom,
         eewBaseGroup, tsunamiBaseGroup, frame, flushTimers,
+        flushUpdate: async () => { await nextTick(); frame() },
         finish: () => flushTimers(250), dispose: () => unmount.forEach(callback => callback()),
         listenerCount: type => listeners.get(type)?.length ?? 0,
     }
@@ -154,14 +163,14 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
 
 test('same targets before the first frame and during zoom start only one animation', () => {
     const s = setup()
-    s.smartSetView()
-    s.smartSetView(true)
+    s.applyAutoView()
+    s.applyAutoView(true)
     s.flushTimers()
-    s.setView(true)
+    s.applyAutoView(true)
     assert.equal(s.calls.length, 1)
     s.frame()
     assert.equal(s.map._animatingZoom, true)
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 1)
     s.finish()
     assert.equal(s.events.filter(type => type === 'zoomend').length, 1)
@@ -178,46 +187,46 @@ test('the installed Leaflet reproduces the original bug without the duplicate gu
 
 test('different targets before the first frame are immediately passed to native setView', () => {
     const s = setup()
-    s.setView()
+    s.applyAutoView()
     s.target.center.lat += 2
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
     assert.deepEqual(s.calls[1].center, s.target.center)
-    s.setView(true)
+    s.applyAutoView(true)
     assert.equal(s.calls.length, 2, 'only an equivalent latest target is suppressed')
 })
 
 test('different targets during zoom retain Leaflet behavior without queuing or forcing completion', () => {
     const s = setup()
-    s.setView()
+    s.applyAutoView()
     s.frame()
     s.target.center.lat += 2
     s.target.zoom = 9
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2, 'submit immediately while the first zoom is active')
     assert.equal(s.map._animatingZoom, true, 'do not force the first CSS zoom to end')
     assert.equal(s.events.includes('zoomend'), false)
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2, 'deduplicate the latest submitted task without inspecting Leaflet state')
     s.finish()
     s.flushTimers()
     assert.equal(s.calls.length, 2, 'do not replay the request after completion')
     assert.equal(s.map.getZoom(), 8, 'Leaflet itself ignores a different zoom while animating')
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 3, 'a previously ignored request is allowed after the animation')
 })
 
 test('different pan targets interrupt through native setView while identical targets are skipped', () => {
     const s = setup({ targetZoom: 6 })
-    s.setView()
+    s.applyAutoView()
     s.frame()
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 1)
     s.target.center.lat += 2
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
     assert.equal(s.events.filter(type => type === 'moveend').length, 1, 'native setView stopped the first pan')
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
     s.finish()
     assert.deepEqual(s.map.getCenter(), s.target.center)
@@ -226,14 +235,14 @@ test('different pan targets interrupt through native setView while identical tar
 test('resize moveend does not release duplicate protection during zoom or pan', () => {
     for(const targetZoom of [6, 8]) {
         const s = setup({ targetZoom })
-        s.setView()
+        s.applyAutoView()
         s.map.fire('moveend').fire('resize')
         s.flushTimers()
-        s.setView()
+        s.applyAutoView()
         s.frame()
         s.map.fire('moveend').fire('resize')
         s.flushTimers()
-        s.setView()
+        s.applyAutoView()
         assert.equal(s.calls.length, 1)
     }
 })
@@ -243,39 +252,41 @@ test('target tolerance and force retain the existing view semantics', () => {
     s.menuId.value = 'main'
     s.map.layers = [{ options: { pane: 'grid', isGridCanvasLayer: true }, hasGrid: () => true }]
     s.map.containsBounds = true
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 0)
-    s.setView(true)
+    s.applyAutoView(true)
     s.target.center.lat += 0.5 / 2 ** 6
-    s.setView(true)
+    s.applyAutoView(true)
     assert.equal(s.calls.length, 1)
     s.target.center.lat += 1 / 2 ** 6
-    s.setView(true)
+    s.applyAutoView(true)
     assert.equal(s.calls.length, 2)
 })
 
 test('completed targets do not block later returns to the same location', () => {
     const s = setup()
-    s.setView()
+    s.applyAutoView()
     s.frame()
     s.finish()
     s.map.center.lat -= 2
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
 })
 
-test('manual input preserves native animation and disables deferred automatic requests', () => {
+test('manual input preserves native animation and disables deferred automatic requests', async () => {
     const s = setup()
-    s.setView()
+    s.applyAutoView()
     s.frame()
     s.target.center.lat += 2
-    s.smartSetView()
+    s.setView()
     s.handleManual()
     assert.equal(s.map._animatingZoom, true, 'the manual handler does not replace Leaflet interruption behavior')
+    await s.flushUpdate()
     s.flushTimers()
     s.finish()
     assert.equal(s.calls.length, 1)
     s.handleHome()
+    await s.flushUpdate()
     assert.equal(s.calls.length, 2)
 })
 
@@ -283,95 +294,301 @@ test('large jumps, unsupported animations and zero-pixel pans do not leave a per
     for(const options of [{ zoom: 2 }, { zoomAnimated: false }, { targetZoom: 6 }]) {
         const s = setup(options)
         s.map.zeroPan = true
-        s.setView()
+        s.applyAutoView()
         s.frame()
         s.flushTimers()
         assert.equal(s.eewBaseGroup.attached, true)
         assert.equal(s.tsunamiBaseGroup.attached, true)
         if(options.zoom === 2) assert.equal(s.calls[0].animate, false)
         s.target.center.lat += 2
-        s.setView()
+        s.applyAutoView()
         assert.equal(s.calls.length, 2)
     }
     const s = setup({ zoom: 4 })
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls[0].animate, true)
     s.frame()
     assert.equal(s.map._animatingZoom, true)
 })
 
-test('hidden pages and unmount retain deferred-view behavior and clean up task listeners', () => {
+test('hidden pages and unmount retain deferred-view behavior and clean up task listeners', async () => {
     const s = setup()
     s.document.visibilityState = 'hidden'
     s.setView()
+    await s.flushUpdate()
     assert.equal(s.calls.length, 0)
     s.document.visibilityState = 'visible'
     s.handleVisibilityChange()
+    await s.flushUpdate()
     assert.equal(s.calls.length, 1)
     s.frame()
     s.finish()
     s.target.center.lat += 2
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.listenerCount('movestart'), 1)
     assert.equal(s.listenerCount('resize'), 1)
-    s.smartSetView()
+    s.setView()
+    await nextTick()
     s.dispose()
     assert.equal(s.frames.size, 0)
     assert.equal(s.listenerCount('movestart'), 0)
     assert.equal(s.listenerCount('resize'), 0)
     s.flushTimers()
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
 })
 
 test('a newer pan owns the recorded target while an older zoom is still running', () => {
     const s = setup()
-    s.setView()
+    s.applyAutoView()
     s.frame()
     const A = { ...s.target.center }
     s.target.center = { lat: 37, lng: 142 }
-    s.setView()
+    s.applyAutoView()
     s.map.center = { lat: 36, lng: 141 }
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2, 'duplicate B must not interrupt the newer pan')
     s.target.center = A
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 3, 'A must be submitted because the recorded task is now B')
     assert.equal(s.events.filter(type => type === 'moveend').length, 1, 'native setView stops B')
     s.flushTimers()
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 3, 'the stopped old pan must not clear the new task')
 })
 
 test('an older zoom completion does not clear the latest pan task', () => {
     const s = setup()
-    s.setView()
+    s.applyAutoView()
     s.frame()
     s.target.center = { lat: 37, lng: 142 }
-    s.setView()
+    s.applyAutoView()
     s.map.center = { lat: 36, lng: 141 }
     s.map._onZoomTransitionEnd()
     s.flushTimers()
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
     s.finish()
     s.flushTimers()
     s.map.center.lat -= 2
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 3, 'the task is cleared when its own pan completes')
 })
 
 test('synchronous completion and failed submissions do not retain obsolete tasks', () => {
     const s = setup({ zoomAnimated: false })
-    s.setView()
+    s.applyAutoView()
     s.map.center.lat -= 2
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 2)
     const submit = s.map.setView
     s.map.setView = () => { throw new Error('submission failed') }
     s.target.center.lat += 2
-    assert.throws(() => s.setView(), /submission failed/)
+    assert.throws(() => s.applyAutoView(), /submission failed/)
     s.map.setView = submit
-    s.setView()
+    s.applyAutoView()
     assert.equal(s.calls.length, 3)
+})
+
+test('focus waits for Vue layout updates and first fits the expanded drawer size', async () => {
+    const s = setup()
+    const menu = ref('main')
+    let fits = 0
+    s.map._getBoundsCenterZoom = () => {
+        fits++
+        return { center: { ...s.target.center }, zoom: s.map.cachedWidth === 1200 ? 8 : 7 }
+    }
+    const stop = watch(menu, () => {
+        s.map.containerWidth = 800
+        s.requestMapUpdate()
+        s.setView(true)
+    }, { flush: 'post' })
+    try {
+        // A report requests focus before its temporary-focus menu has rendered.
+        s.setView()
+        menu.value = 'eqlists'
+        assert.equal(fits, 0)
+        await nextTick()
+        assert.equal(s.map.containerWidth, 800)
+        assert.equal(s.map.cachedWidth, 1200)
+        assert.equal(fits, 0, 'nextTick only schedules the frame')
+        assert.equal(s.frames.size, 1, 'all report and layout requests share one frame')
+        s.frame()
+        assert.equal(fits, 1)
+        assert.equal(s.calls.length, 1)
+        assert.equal(s.calls[0].zoom, 7, 'the first submission already uses the new size')
+        s.frame()
+        s.finish()
+        s.setView()
+        await s.flushUpdate()
+        assert.equal(s.calls.length, 1, 'the next poll has no correction to animate')
+    }
+    finally { stop(); s.dispose() }
+})
+
+test('requests use the latest target and merge force until the scheduled frame', async () => {
+    const s = setup({ targetZoom: 6 })
+    s.menuId.value = 'main'
+    s.map.layers = [{ options: { pane: 'grid', isGridCanvasLayer: true }, hasGrid: () => true }]
+    s.map.containsBounds = true
+    s.setView()
+    await nextTick()
+    s.setView(true)
+    s.requestMapUpdate()
+    s.setView()
+    s.target.center = { lat: 37, lng: 142 }
+    assert.equal(s.calls.length, 0)
+    assert.equal(s.frames.size, 1)
+    s.frame()
+    assert.equal(s.calls.length, 1, 'force survives ordinary and size-only requests')
+    assert.deepEqual(s.calls[0].center, s.target.center)
+    assert.equal(s.events.filter(event => event === 'invalidateSize').length, 1)
+})
+
+test('a request after a flush schedules a new update', async () => {
+    const s = setup({ targetZoom: 6 })
+    s.setView()
+    await s.flushUpdate()
+    s.target.center.lat += 2
+    s.setView()
+    assert.equal(s.calls.length, 1)
+    await s.flushUpdate()
+    assert.equal(s.calls.length, 2)
+    assert.deepEqual(s.calls[1].center, s.target.center)
+})
+
+test('size-only updates never focus, including with automatic focus enabled', async () => {
+    for(const auto of [true, false]) {
+        const s = setup()
+        s.isAutoZoom.value = auto
+        s.map.containerWidth = 800
+        s.requestMapUpdate({ force: true })
+        await s.flushUpdate()
+        assert.equal(s.map.cachedWidth, 800)
+        assert.equal(s.calls.length, 0)
+        assert.equal(s.frames.size, 0, 'size updates do not request another focus')
+    }
+})
+
+test('viewport resizing preserves map position before any focus animation', async () => {
+    const start = leaflet.indexOf('\tinvalidateSize: function')
+    const resizeSource = leaflet.slice(leaflet.indexOf('function', start), leaflet.indexOf('\n\t}', start) + 3)
+    class Point {
+        constructor(x, y) { this.x = x; this.y = y }
+        divideBy(value) { return new Point(this.x / value, this.y / value) }
+        round() { return new Point(Math.round(this.x), Math.round(this.y)) }
+        subtract(other) { return new Point(this.x - other.x, this.y - other.y) }
+    }
+    for(const open of [true, false]) for(const auto of [true, false]) {
+        const s = setup({ targetZoom: 6 })
+        s.isAutoZoom.value = auto
+        const shifts = []
+        s.map.containerWidth = s.map.cachedWidth = open ? 1200 : 800
+        s.map.getSize = function() {
+            if(this._sizeChanged) {
+                this.cachedWidth = this.containerWidth
+                this._sizeChanged = false
+            }
+            return new Point(this.cachedWidth, 800)
+        }
+        s.map._rawPanBy = offset => shifts.push(offset.x)
+        s.map.invalidateSize = evaluate(`return (${resizeSource})`, { Util: { extend: Object.assign } })
+        const menuId = ref('eqlists')
+        const settingsStore = reactive({ mainSettings: { hideDrawer: open } })
+        const stop = evaluate('return ' + section('    watch([menuId,', '    watch(defaultMenuId,'), {
+            watch, menuId, isDrawerOpen: computed(() => !settingsStore.mainSettings.hideDrawer),
+            isAutoZoom: s.isAutoZoom, requestMapUpdate: s.requestMapUpdate,
+        })
+        try {
+            settingsStore.mainSettings.hideDrawer = !open
+            s.map.containerWidth = open ? 800 : 1200
+            await nextTick()
+            await s.flushUpdate()
+            assert.equal(s.map.cachedWidth, open ? 800 : 1200)
+            assert.deepEqual(shifts, [], 'Leaflet must not apply an instant half-width pan')
+            assert.equal(s.events.includes('resize'), true, 'layers still receive the size change')
+            assert.equal(s.calls.length, auto ? 1 : 0, 'auto focus starts without waiting for the poll')
+            if(auto) assert.equal(s.calls[0].animate, true)
+        }
+        finally { stop(); s.dispose() }
+    }
+})
+
+test('drawer content survives closing and follows the latest open menu on reversal', async () => {
+    const scope = effectScope()
+    const menuId = ref('settings')
+    const settingsStore = reactive({ mainSettings: { hideDrawer: false } })
+    const state = scope.run(() => evaluate(section('const drawerWidth =', 'let autoZoomTimer') +
+        '\nreturn { isDrawerOpen, drawerMenuId };', { computed, ref, watch, menuId, settingsStore }))
+    try {
+        assert.equal(state.isDrawerOpen.value, true)
+        assert.equal(state.drawerMenuId.value, 'settings')
+        menuId.value = 'main'
+        await nextTick()
+        assert.equal(state.isDrawerOpen.value, false)
+        assert.equal(state.drawerMenuId.value, 'settings', 'the closing panel must not become empty')
+        menuId.value = 'eqlists'
+        await nextTick()
+        assert.equal(state.isDrawerOpen.value, true)
+        assert.equal(state.drawerMenuId.value, 'eqlists')
+        settingsStore.mainSettings.hideDrawer = true
+        await nextTick()
+        assert.equal(state.isDrawerOpen.value, false)
+        assert.equal(state.drawerMenuId.value, 'eqlists')
+        menuId.value = 'settings'
+        await nextTick()
+        assert.equal(state.isDrawerOpen.value, true, 'the list preference does not hide settings')
+        assert.equal(state.drawerMenuId.value, 'settings')
+    }
+    finally { scope.stop() }
+})
+
+test('manual input cancels pending focus and force but retains layout updates', async () => {
+    const s = setup({ targetZoom: 6 })
+    s.menuId.value = 'main'
+    s.map.layers = [{ options: { pane: 'grid', isGridCanvasLayer: true }, hasGrid: () => true }]
+    s.map.containsBounds = true
+    s.setView(true)
+    await nextTick()
+    s.handleManual()
+    s.map.containerWidth = 800
+    s.requestMapUpdate()
+    s.isAutoZoom.value = true
+    s.setView()
+    s.frame()
+    assert.equal(s.map.cachedWidth, 800)
+    assert.equal(s.calls.length, 0, 'the canceled force must not leak into a later request')
+})
+
+test('hidden requests survive both nextTick and RAF visibility changes', async () => {
+    for(const stage of ['request', 'nextTick', 'frame']) {
+        const s = setup()
+        if(stage === 'request') s.document.visibilityState = 'hidden'
+        s.setView(true)
+        if(stage === 'frame') await nextTick()
+        s.document.visibilityState = 'hidden'
+        await s.flushUpdate()
+        assert.equal(s.events.includes('invalidateSize'), false)
+        assert.equal(s.calls.length, 0)
+        s.target.center.lat += 2
+        s.document.visibilityState = 'visible'
+        s.handleVisibilityChange()
+        await s.flushUpdate()
+        assert.equal(s.calls.length, 1)
+        assert.deepEqual(s.calls[0].center, s.target.center)
+        s.dispose()
+    }
+})
+
+test('unmount cancels updates before nextTick and after RAF scheduling', async () => {
+    for(const scheduled of [false, true]) {
+        const s = setup()
+        s.setView()
+        if(scheduled) await nextTick()
+        s.dispose()
+        await s.flushUpdate()
+        assert.equal(s.frames.size, 0)
+        assert.equal(s.events.includes('invalidateSize'), false)
+        assert.equal(s.calls.length, 0)
+    }
 })

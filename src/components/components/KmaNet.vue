@@ -26,7 +26,7 @@ const kmaMaxInt = inject('kmaMaxInt')
 const kmaPeriodMaxInt = inject('kmaPeriodMaxInt')
 const kmaPeriodBarClass = inject('kmaPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
-const smartSetView = inject('smartSetView')
+const setView = inject('setView')
 let periodMaxLevel = -1
 const stationList = ref([])
 const stations = reactive([])
@@ -325,7 +325,7 @@ watch(() => isNetworkPeriodActive('kmaNet', statusStore.isActive), newVal=>{
         kmaPeriodMaxInt.value = getMmiFromKmaLevel(periodMaxLevel)
     }
 }, { immediate: true })
-watch(() => grids.value.length, () => smartSetView())
+watch(() => grids.value.length, () => setView())
 let shake1Notified = false, shake2Notified = false
 let focused = false
 watch(currentMaxShindo, (newVal, oldVal)=>{

@@ -65,8 +65,8 @@ assert.equal(getNetworkEewRelation('unknown'), undefined)
 assert.equal(getGridNetworkRelation('eewMarkerPane'), undefined)
 console.log('PASS source associations, all 512 activity combinations, independent Taiwan periods and grid visibility overrides')
 
-// Exercise the production setView: opacity must not remove a grid from bounds.
-const setViewSource = section(read('src/components/MainMapComponent.vue'), 'const setView =', 'const smartSetView =')
+// Exercise production focus selection and fitting: opacity must not remove a grid from bounds.
+const focusSource = section(read('src/components/MainMapComponent.vue'), 'const collectViewFocusTargets =', 'const setView =')
 const collectView = (eewSource, active, gridPane) => {
     const boundsParts = []
     const epicenter = L.latLng(24, 121)
@@ -90,11 +90,13 @@ const collectView = (eewSource, active, gridPane) => {
         getCenter: () => center, getZoom: () => 8
     }
     const deps = { map, L: { latLngBounds: () => bounds }, document: { visibilityState: 'visible' },
+        isDisposed: false, viewTask: null, isSameView: () => true, settingsStore: { mainSettings: {} },
+        isDrawerOpen: { value: false }, drawerWidth: 400,
         menuId: { value: 'eews' }, tempEqlists: { value: '' }, historyList: [],
         statusStore: { isActive: active }, getGridNetworkRelation, shouldIncludeEewSWaveBounds,
         ...mapViewBounds,
         activeEewList: [{ eqMessage: { source: eewSource }, sWaveFill: { getBounds: () => wave } }] }
-    new Function(...Object.keys(deps), `${setViewSource}\nsetView(true);`)(...Object.values(deps))
+    new Function(...Object.keys(deps), `${focusSource}\napplyAutoView(true);`)(...Object.values(deps))
     return boundsParts
 }
 for(const { eew, networks, pane } of cases) {

@@ -43,31 +43,34 @@ preserved.extend(collectFilledAreaBounds(undefined, defaultFill))
 assert.equal(bbox(preserved), '120,23,122,25', 'An empty collection is safe to merge')
 console.log('PASS real Leaflet geometry, absent/empty layers, nested fill/stroke filtering and hidden styled areas')
 
-// Exercise the production setView branches with geometry from the shared helpers.
+// Exercise production focus selection and fitting with geometry from the shared helpers.
 const component = readFileSync(new URL('../../../src/components/MainMapComponent.vue', import.meta.url), 'utf8')
-const start = component.indexOf('const setView ='), end = component.indexOf('const smartSetView =', start)
+const start = component.indexOf('const collectViewFocusTargets ='), end = component.indexOf('const setView =', start)
 assert(start >= 0 && end > start)
-const setViewSource = component.slice(start, end)
+const focusSource = component.slice(start, end)
 const collectView = ({ menu = 'eqlists', temporary = '', active = {}, history = [], events = [],
     markers = [], fills = group([]), tsunami } = {}) => {
     let result = null
     const center = { lat: 38.1, lng: 104.6 }
     const deps = {
         L, ...mapViewBounds, document: { visibilityState: 'visible' },
+        isDisposed: false, viewTask: null, isSameView: () => true,
+        isDrawerOpen: { value: false }, drawerWidth: 400,
         map: {
             eachLayer: visit => markers.forEach(visit),
             _getBoundsCenterZoom: bounds => { result = bounds; return { center, zoom: 8 } },
             getCenter: () => center, getZoom: () => 8
         },
         menuId: { value: menu }, tempEqlists: { value: temporary }, historyList: history,
-        statusStore: { isActive: active }, activeEqlistList: { value: events }, activeEewList: [],
+        statusStore: { isActive: active, tsunamiMessage: { jmaTsunami: { status: 0 } } },
+        activeEqlistList: { value: events }, activeEewList: [],
         eewBaseGroup: fills, jpTsunamiBaseMap: tsunami, cnTsunamiBaseMap: undefined,
         eewBaseMapDefaultFill: defaultFill, tsunamiBaseMapDefaultStroke: defaultStroke,
         getGridNetworkRelation: () => undefined, shouldIncludeEewSWaveBounds: () => true,
         isValidViewLatLng: { value: false }, isValidUserLatLng: { value: false },
-        defaultLatLng: [center.lat, center.lng], settingsStore: { mainSettings: { defaultZoom: 8 } }
+        defaultLatLng: [center.lat, center.lng], settingsStore: { mainSettings: { defaultZoom: 8, alwaysFocusTsunami: true } }
     }
-    new Function(...Object.keys(deps), `${setViewSource}\nsetView(true);`)(...Object.values(deps))
+    new Function(...Object.keys(deps), `${focusSource}\napplyAutoView(true);`)(...Object.values(deps))
     return bbox(result)
 }
 const coastalMap = group([stroked, area([[40, 140], [42, 142]], { color: defaultStroke })])
@@ -82,8 +85,8 @@ assert.equal(collectView({ temporary: 'jmaTsunami', history: [{}], active: { jma
     tsunami: coastalMap, events: [distantEvent], fills: group([group([filled, inactive])]), markers: [
         point([24, 121], { pane: 'historyMarkerPane' }), point([26, 123], { pane: 'intReportStationPane3' })
     ] }), '120,23,123,26', 'History overrides temporary/active information and includes station and filled-area bounds')
-assert.equal(collectView({ history: [{}], events: [distantEvent] }), '-100,-40,-100,-40',
-    'History without usable geometry still falls through to active information')
+assert.equal(collectView({ history: [{}], events: [distantEvent] }), null,
+    'History without usable geometry uses the default view')
 assert.equal(collectView({ active: { jmaTsunami: true }, tsunami: coastalMap,
     events: [{ ...distantEvent, hypoLatLng: [24, 121] }], fills: group([filled, inactive]) }), '120,23,132,32',
     'Ordinary active information combines earthquake, fill and warning bounds without the full tsunami base map')

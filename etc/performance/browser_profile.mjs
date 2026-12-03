@@ -120,7 +120,7 @@ try {
                 };
                 if(!eew) {
                     const { reactive } = await import('/node_modules/.vite/deps/vue.js');
-                    eew = reactive(new EewEvent(m.map, message, m.activeEewList, m.handleTempEqlists, m.smartSetView));
+                    eew = reactive(new EewEvent(m.map, message, m.activeEewList, m.handleTempEqlists, m.setView));
                     m.activeEewList.push(eew);
                     eew.update(message, 300000, true);
                 } else eew.update(message, 300000);
