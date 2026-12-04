@@ -22,7 +22,7 @@
                     </div>
                 </div>
                 <div class="right">
-                    <div class="location">{{ item.hypocenter || '震源 調査中' }}</div>
+                    <ScrollingText class="location" :text="item.hypocenter || '震源 調査中'" />
                     <div class="time">{{ item.originTime + ` (${formatTimeZone(item.timeZone)})` }}</div>
                     <div class="bottom">
                         <div class="magnitude">{{ item.magnitude === -1 ? '規模 調査中' : 'M' + formatHistoryValue(item.magnitude, 1) }}</div>
@@ -48,6 +48,7 @@ import { defaultEqMessage, useStatusStore } from '@/stores/status';
 import { openUrl, formatTimeZone, formatCsis, calcTimeDiff, formatShindo, getShindoRank, calcPassedTime, stampToTime, exactRound } from '@/utils/Utils';
 import { useTimeStore } from '@/stores/time';
 import { HistoryEvent } from '@/classes/EewEqlistClasses';
+import ScrollingText from './ScrollingText.vue';
 import { isTauri } from '@tauri-apps/api/core';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import dayjs from 'dayjs';
@@ -332,9 +333,6 @@ const createMockEew = (item) => {
                 .location{
                     width: 100%;
                     font-size: 24px;
-                    white-space: nowrap;
-                    text-overflow: ellipsis;
-                    overflow: hidden;
                 }
                 .time{
                     width: 100%;

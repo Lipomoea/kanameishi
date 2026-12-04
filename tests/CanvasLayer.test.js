@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
+const withoutImports = source => source.replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '')
+const evaluate = (source, dependencies) => new Function(...Object.keys(dependencies), source)(...Object.values(dependencies))
+// Use Leaflet's projection and coordinate conversions; no browser is needed to verify alignment.
+const geometry = [
+    'geometry/Point', 'geometry/Bounds', 'geo/LatLng', 'geo/LatLngBounds',
+    'geometry/Transformation', 'geo/crs/CRS', 'geo/projection/Projection.SphericalMercator',
+    'geo/crs/CRS.Earth', 'geo/crs/CRS.EPSG3857',
+].map(path => withoutImports(read(`node_modules/leaflet/src/${path}.js`))).join('\n')
+const L = evaluate(geometry + '\nreturn { point: toPoint, latLng: toLatLng, EPSG3857 };', {
+    isArray: Array.isArray,
+    Util: { extend: Object.assign, isArray: Array.isArray },
+})
+const mapSource = read('node_modules/leaflet/src/map/Map.js')
+const mapMethods = Object.fromEntries([
+    'getZoomScale', 'project', 'unproject', 'layerPointToLatLng', 'containerPointToLatLng',
+    'containerPointToLayerPoint', '_getNewPixelOrigin', '_latLngToNewLayerPoint',
+].map(name => {
+    const start = mapSource.indexOf('\t' + name + ': function')
+    assert.notEqual(start, -1)
+    const source = mapSource.slice(mapSource.indexOf('function', start), mapSource.indexOf('\n\t},', start) + 3)
+    return [name, evaluate('return ' + source, { toPoint: L.point, toLatLng: L.latLng })]
+}))
+
+const setup = () => {
+    let id = 0
+    const frames = new Map(), transforms = []
+    const CanvasLayer = evaluate(withoutImports(read('src/classes/CanvasLayer.js')) + '\nreturn CanvasLayer;', {
+        L: {
+            ...L, Layer: class {},
+            DomUtil: {
+                setPosition() {},
+                setTransform(canvas, offset, scale) { transforms.push({ offset, scale }) },
+            },
+        },
+        requestAnimationFrame: callback => { frames.set(++id, callback); return id },
+        cancelAnimationFrame: id => frames.delete(id),
+        window: { devicePixelRatio: 1 },
+    })
+    const map = {
+        ...mapMethods,
+        options: { crs: L.EPSG3857 },
+        _zoom: 6,
+        panePosition: L.point(0, 0),
+        getSize: () => L.point(1200, 800),
+        getZoom() { return this._zoom },
+        getPixelOrigin() { return this.pixelOrigin },
+        _getMapPanePos() { return this.panePosition },
+        off() {},
+        setLogicalView(center, zoom) {
+            this._zoom = zoom
+            this.pixelOrigin = this._getNewPixelOrigin(center, zoom)
+        },
+    }
+    map.setLogicalView(L.latLng(35, 137), 6)
+    const layer = new CanvasLayer()
+    const attach = () => {
+        layer.map = map
+        layer.canvas = { style: {}, clientWidth: 1200, remove() {} }
+        layer.context = { setTransform() {}, clearRect() {} }
+    }
+    attach()
+    const frame = () => {
+        const callbacks = [...frames.values()]
+        frames.clear()
+        callbacks.forEach(callback => callback())
+    }
+    // Geographic control points corresponding to known pixels in the drawn canvas.
+    const controlPoints = () => [L.point(200, 250), L.point(700, 500)].map(pixel => ({
+        pixel,
+        latLng: map.layerPointToLatLng(layer.topLeft.add(pixel)),
+    }))
+    const assertAlignment = (points, target) => {
+        const { offset, scale } = transforms.at(-1)
+        for(const { pixel, latLng } of points) {
+            const actual = pixel.multiplyBy(scale).add(offset)
+            const expected = map._latLngToNewLayerPoint(latLng, target.zoom, target.center)
+            assert.ok(actual.distanceTo(expected) < 1e-7,
+                `drawn point must reach its projected target: error ${actual.distanceTo(expected)}px`)
+        }
+    }
+    return { layer, map, transforms, frame, attach, controlPoints, assertAlignment }
+}
+
+test('consecutive zoom callbacks retain the drawn basis as map center and zoom advance', () => {
+    const s = setup()
+    s.layer.performReset()
+    const points = s.controlPoints()
+    for(const [lat, lng, zoom] of [[35.2, 137.5, 7], [36, 138, 8], [34, 136, 5]]) {
+        const target = { center: L.latLng(lat, lng), zoom }
+        s.layer.handleZoomStart()
+        s.layer.animateZoom(target)
+        s.assertAlignment(points, target)
+        // Leaflet updates logical state after zoomanim, before the next queued callback.
+        s.map.setLogicalView(target.center, target.zoom)
+        assert.equal(s.layer.prepareDraw(), null)
+    }
+})
+
+test('completed redraws refresh the basis, including after a pan and a data-only redraw', () => {
+    const s = setup()
+    s.layer.performReset()
+    const first = { center: L.latLng(36, 138), zoom: 7 }
+    s.layer.handleZoomStart()
+    s.layer.animateZoom(first)
+    s.map.setLogicalView(first.center, first.zoom)
+    s.layer.handleZoomEnd()
+    s.frame()
+
+    s.map.panePosition = L.point(-80, 30)
+    // A data redraw can occur before the canvas is repositioned after a pan.
+    s.layer.redraw(true)
+    let points = s.controlPoints()
+    const second = { center: L.latLng(34, 135), zoom: 8 }
+    s.layer.handleZoomStart()
+    s.layer.animateZoom(second)
+    s.assertAlignment(points, second)
+    s.map.setLogicalView(second.center, second.zoom)
+    s.layer.handleZoomEnd()
+    s.frame()
+
+    s.map.panePosition = L.point(-120, 50)
+    s.layer.performReset()
+    points = s.controlPoints()
+    const third = { center: L.latLng(35, 136), zoom: 6 }
+    s.layer.handleZoomStart()
+    s.layer.animateZoom(third)
+    s.assertAlignment(points, third)
+})
+
+test('an empty or reattached canvas waits for its first draw before transforming', () => {
+    const s = setup()
+    const target = { center: L.latLng(36, 138), zoom: 8 }
+    s.layer.animateZoom(target)
+    assert.equal(s.transforms.length, 0)
+    s.layer.performReset()
+    s.layer.animateZoom(target)
+    assert.equal(s.transforms.length, 1)
+
+    s.layer.onRemove()
+    s.attach()
+    s.layer.animateZoom(target)
+    assert.equal(s.transforms.length, 1, 'do not reuse the removed canvas basis')
+    s.layer.performReset()
+    const points = s.controlPoints()
+    s.layer.animateZoom(target)
+    assert.equal(s.transforms.length, 2)
+    s.assertAlignment(points, target)
+})

@@ -13,10 +13,28 @@ const section = (start, end) => component.slice(component.indexOf(start), compon
 // with controlled timers and stand-ins for layout/DOM, rather than a mock setView.
 const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
     let id = 0
-    const timers = new Map(), frames = new Map(), listeners = new Map(), unmount = []
+    const timers = new Map(), intervals = new Map(), frames = new Map(), listeners = new Map(), unmount = []
     const calls = [], events = []
+    let pollingTime = 0
     const setTimeout = (callback, delay) => { timers.set(++id, { callback, delay }); return id }
     const clearTimeout = id => timers.delete(id)
+    const setInterval = (callback, delay) => {
+        intervals.set(++id, { callback, delay, nextAt: pollingTime + delay })
+        return id
+    }
+    const clearInterval = id => intervals.delete(id)
+    const advancePollingTime = duration => {
+        const end = pollingTime + duration
+        while(true) {
+            const next = [...intervals.values()].filter(timer => timer.nextAt <= end)
+                .sort((a, b) => a.nextAt - b.nextAt)[0]
+            if(!next) break
+            pollingTime = next.nextAt
+            next.nextAt += next.delay
+            next.callback()
+        }
+        pollingTime = end
+    }
     const flushTimers = (delay = 0) => {
         for(let pass = 0; pass < 20; pass++) {
             const pending = [...timers].filter(([, timer]) => timer.delay === delay)
@@ -127,18 +145,19 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
     }
     const group = () => ({ attached: true, addTo() { this.attached = true } })
     const eewBaseGroup = group(), tsunamiBaseGroup = group()
-    const isAutoZoom = { value: true }, menuId = { value: 'eqlists' }
+    const isAutoZoom = ref(true), menuId = { value: 'eqlists' }
     const document = { visibilityState: 'visible', removeEventListener() {} }
     const source = `let isDisposed = false, autoZoomTimer;
-        let mainInterval, terminatorInterval, autoZoomInterval, terminatorUpdateTimer,
+        let mainInterval, terminatorInterval, terminatorUpdateTimer,
             mapLoadMessageTimer, mapLoadRetryTimer, defaultMenuTimer, tempEqlistsTimer;
         ${section('const handleManual =', 'const handleMenu =')}
         ${section('const handleVisibilityChange =', 'onMounted(')}
         ${section('let pendingMapUpdate =', "provide('setView'")}
+        ${section('let autoZoomInterval', 'const jmaWarnArea =')}
         ${section('onBeforeUnmount(()=>{', '</script>')}
         return { setView, applyAutoView, requestMapUpdate, handleManual, handleHome, handleVisibilityChange }`
     const state = evaluate(source, {
-        map, document, isAutoZoom, menuId, nextTick, setTimeout, clearTimeout, clearInterval() {},
+        map, document, isAutoZoom, menuId, nextTick, watch, setTimeout, clearTimeout, setInterval, clearInterval,
         isDrawerOpen: ref(false), drawerWidth: 400,
         requestAnimationFrame: callback => { frames.set(++id, callback); return id },
         cancelAnimationFrame: id => frames.delete(id),
@@ -153,8 +172,9 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
         onBeforeUnmount: callback => unmount.push(callback), onUnmounted: callback => unmount.push(callback),
     })
     return {
-        ...state, map, target, calls, events, timers, frames, document, menuId, isAutoZoom,
+        ...state, map, target, calls, events, timers, intervals, frames, document, menuId, isAutoZoom,
         eewBaseGroup, tsunamiBaseGroup, frame, flushTimers,
+        advancePollingTime,
         flushUpdate: async () => { await nextTick(); frame() },
         finish: () => flushTimers(250), dispose: () => unmount.forEach(callback => callback()),
         listenerCount: type => listeners.get(type)?.length ?? 0,
@@ -230,6 +250,46 @@ test('different pan targets interrupt through native setView while identical tar
     assert.equal(s.calls.length, 2)
     s.finish()
     assert.deepEqual(s.map.getCenter(), s.target.center)
+})
+
+test('a new target at the current pan position stops the old pan instead of being skipped', () => {
+    const s = setup({ targetZoom: 6 })
+    s.applyAutoView()
+    const oldPan = s.map._panAnim
+    s.map.center = { lat: 32.5, lng: 130 }
+    s.target.center = { ...s.map.center }
+    // Once the old pan stops, the new target requires no pixel movement.
+    s.map.zeroPan = true
+    s.applyAutoView()
+    assert.equal(s.calls.length, 2)
+    assert.equal(oldPan._inProgress, false)
+    s.flushTimers()
+    s.finish()
+    assert.deepEqual(s.map.getCenter(), s.target.center, 'the old destination must no longer move the map')
+    s.applyAutoView()
+    assert.equal(s.calls.length, 2, 'the same view is still skipped after the map stops')
+})
+
+test('stable-mode containment does not suppress a changed target while panning or zooming', () => {
+    for(const targetZoom of [6, 8]) {
+        const s = setup({ targetZoom })
+        s.menuId.value = 'main'
+        s.map.layers = [{ options: { pane: 'grid', isGridCanvasLayer: true }, hasGrid: () => true }]
+        s.applyAutoView()
+        s.frame()
+        s.map.containsBounds = true
+        s.target.center = { lat: 36, lng: 141 }
+        s.applyAutoView()
+        assert.equal(s.calls.length, 2, 'temporary containment during an animation must not suppress the new target')
+        assert.deepEqual(s.calls[1].center, s.target.center)
+        s.applyAutoView()
+        assert.equal(s.calls.length, 2, 'the in-flight target guard still skips repeated targets')
+        s.finish()
+        s.flushTimers()
+        s.target.center.lat += 2
+        s.applyAutoView()
+        assert.equal(s.calls.length, 2, 'stable mode still preserves a containing view after animations finish')
+    }
 })
 
 test('resize moveend does not release duplicate protection during zoom or pan', () => {
@@ -455,6 +515,83 @@ test('a request after a flush schedules a new update', async () => {
     await s.flushUpdate()
     assert.equal(s.calls.length, 2)
     assert.deepEqual(s.calls[1].center, s.target.center)
+})
+
+test('active focus requests restart the one-second polling delay from the latest request', async () => {
+    const s = setup({ targetZoom: 6 })
+    const updates = () => s.events.filter(event => event === 'invalidateSize').length
+    s.advancePollingTime(900)
+    s.setView()
+    await s.flushUpdate()
+    assert.equal(updates(), 1)
+    s.advancePollingTime(500)
+    await s.flushUpdate()
+    assert.equal(updates(), 1, 'the original polling deadline must be canceled')
+    s.setView(true)
+    await s.flushUpdate()
+    assert.equal(updates(), 2)
+    s.advancePollingTime(999)
+    await s.flushUpdate()
+    assert.equal(updates(), 2, 'another active request postpones polling for a full second')
+    const intervalId = [...s.intervals.keys()][0]
+    s.advancePollingTime(1)
+    await s.flushUpdate()
+    assert.equal(updates(), 3)
+    assert.deepEqual([...s.intervals.keys()], [intervalId], 'a poll must not recreate its own interval')
+    s.advancePollingTime(1000)
+    await s.flushUpdate()
+    assert.equal(updates(), 4, 'polling continues every second after resuming')
+    s.dispose()
+})
+
+test('direct focus requests postpone polling while size-only updates preserve its cadence', async () => {
+    const s = setup({ targetZoom: 6 })
+    const updates = () => s.events.filter(event => event === 'invalidateSize').length
+    s.advancePollingTime(400)
+    s.requestMapUpdate({ focus: true })
+    await s.flushUpdate()
+    s.advancePollingTime(500)
+    s.requestMapUpdate()
+    await s.flushUpdate()
+    assert.equal(updates(), 2)
+    s.advancePollingTime(499)
+    await s.flushUpdate()
+    assert.equal(updates(), 2)
+    s.advancePollingTime(1)
+    await s.flushUpdate()
+    assert.equal(updates(), 3, 'poll one second after focus, not one second after resizing')
+    s.dispose()
+})
+
+test('manual mode and unmount stop polling without active requests restarting it', async () => {
+    const s = setup({ targetZoom: 6 })
+    s.handleManual()
+    await nextTick()
+    assert.equal(s.intervals.size, 0)
+    s.setView()
+    await s.flushUpdate()
+    assert.equal(s.intervals.size, 0)
+    assert.equal(s.calls.length, 0)
+    s.advancePollingTime(2000)
+    await s.flushUpdate()
+    assert.equal(s.calls.length, 0)
+    s.handleHome()
+    await s.flushUpdate()
+    assert.equal(s.intervals.size, 1)
+    const updates = s.events.filter(event => event === 'invalidateSize').length
+    s.advancePollingTime(999)
+    await s.flushUpdate()
+    assert.equal(s.events.filter(event => event === 'invalidateSize').length, updates)
+    s.advancePollingTime(1)
+    await s.flushUpdate()
+    assert.equal(s.events.filter(event => event === 'invalidateSize').length, updates + 1)
+    s.dispose()
+    assert.equal(s.intervals.size, 0)
+    s.setView()
+    s.advancePollingTime(2000)
+    await s.flushUpdate()
+    assert.equal(s.intervals.size, 0)
+    assert.equal(s.frames.size, 0)
 })
 
 test('size-only updates never focus, including with automatic focus enabled', async () => {

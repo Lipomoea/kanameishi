@@ -44,6 +44,7 @@ const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [
     let fittedBounds, fitOptions, appliedView
     const mainSettings = { defaultZoom: 6, alwaysFocusTsunami }
     const map = {
+        options: { zoomAnimationThreshold: 4 },
         eachLayer: callback => layers.forEach(callback),
         _getBoundsCenterZoom(bounds, options) {
             fittedBounds = bounds

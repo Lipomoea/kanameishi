@@ -15,6 +15,8 @@ export class CanvasLayer extends L.Layer {
         this.resetFrame = null
         this.zoomAnimating = false
         this.topLeft = L.point(0, 0)
+        this.renderZoom = null
+        this.renderTopLeftLatLng = null
     }
 
     onAdd(map) {
@@ -41,6 +43,8 @@ export class CanvasLayer extends L.Layer {
         this.canvas?.remove()
         this.canvas = null
         this.context = null
+        this.renderZoom = null
+        this.renderTopLeftLatLng = null
         this.map = null
     }
 
@@ -105,9 +109,9 @@ export class CanvasLayer extends L.Layer {
     }
 
     animateZoom(event) {
-        if(!this.map || !this.canvas) return
-        const scale = this.map.getZoomScale(event.zoom)
-        const offset = this.map._latLngToNewLayerPoint(this.map.containerPointToLatLng([0, 0]), event.zoom, event.center)
+        if(!this.map || !this.canvas || !this.renderTopLeftLatLng) return
+        const scale = this.map.getZoomScale(event.zoom, this.renderZoom)
+        const offset = this.map._latLngToNewLayerPoint(this.renderTopLeftLatLng, event.zoom, event.center)
         L.DomUtil.setTransform(this.canvas, offset, scale)
     }
 
@@ -137,6 +141,9 @@ export class CanvasLayer extends L.Layer {
         const size = this.map.getSize()
         this.context.setTransform(ratio, 0, 0, ratio, 0, 0)
         this.context.clearRect(0, 0, size.x, size.y)
+        // Keep transforms relative to the pixels actually drawn, even if map state advances first.
+        this.renderZoom = this.map.getZoom()
+        this.renderTopLeftLatLng = this.map.layerPointToLatLng(this.topLeft)
         return size
     }
 

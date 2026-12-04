@@ -32,7 +32,7 @@
                                     </div>
                                 </div>
                                 <div class="right">
-                                    <div class="location">{{ event.eqMessage.hypocenter }}</div>
+                                    <ScrollingText class="location" :text="event.eqMessage.hypocenter" />
                                     <div class="time">{{ event.eqMessage.originTime + ` (${formatTimeZone(event.eqMessage.timeZone)})` }}</div>
                                     <div class="bottom">
                                         <div class="magnitude">{{ event.eqMessage.assumptionText || 'M' + event.eqMessage.magnitude.toFixed(1) }}</div>
@@ -117,7 +117,7 @@
                                     </div>
                                 </div>
                                 <div class="right">
-                                    <div class="location">{{ event.eqMessage.hypocenter || '震源 調査中' }}</div>
+                                    <ScrollingText class="location" :text="event.eqMessage.hypocenter || '震源 調査中'" />
                                     <div class="time">{{ event.eqMessage.originTime + ` (${formatTimeZone(event.eqMessage.timeZone)})` }}</div>
                                     <div class="bottom">
                                         <div class="magnitude">{{ event.eqMessage.magnitude != -1 ? 'M' + event.eqMessage.magnitude.toFixed(1) : '規模 調査中' }}</div>
@@ -406,6 +406,7 @@ import { getGridNetworkRelation, shouldDisplayNetworkGrid, shouldIncludeEewSWave
 import { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds } from '@/features/map/MapViewBounds';
 import EqlistComponent from './EqlistComponent.vue';
 import SettingsComponent from './SettingsComponent.vue';
+import ScrollingText from './components/ScrollingText.vue';
 import { calcPassedTime, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, msToTime, stampToTime, systemTimeZone } from '@/utils/Utils';
 import { topojsonUrls } from '@/utils/Urls';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
@@ -1315,8 +1316,9 @@ const flushMapUpdate = () => {
     map.invalidateSize({ pan: false })
     if(update.focus && isAutoZoom.value) applyAutoView(update.force)
 }
-const requestMapUpdate = ({ focus = false, force = false } = {}) => {
+const requestMapUpdate = ({ focus = false, force = false, fromPolling = false } = {}) => {
     if(!map || isDisposed) return
+    if(focus && !fromPolling) resetAutoZoomInterval()
     pendingMapUpdate ??= { focus: false, force: false }
     pendingMapUpdate.focus ||= focus
     pendingMapUpdate.force ||= focus && force
@@ -1539,12 +1541,13 @@ const applyAutoView = (force = false) => {
         }
         const currCenter = map.getCenter()
         const currZoom = map.getZoom()
-        if(!force && stableMode && currZoom == targetZoom && getVisibleMapBounds().contains(bounds))
+        const isMoving = map._animatingZoom || !!map._panAnim?._inProgress
+        if(!isMoving && !force && stableMode && currZoom == targetZoom && getVisibleMapBounds().contains(bounds))
             return
         const target = { center: targetCenter, zoom: targetZoom }
         if(viewTask && isSameView(viewTask, target)) return
-        if(isSameView({ center: currCenter, zoom: currZoom }, target)) return
-        if(Math.abs(currZoom - targetZoom) > 4) {
+        if(!isMoving && isSameView({ center: currCenter, zoom: currZoom }, target)) return
+        if(Math.abs(currZoom - targetZoom) > map.options.zoomAnimationThreshold) {
             clearTimeout(largeZoomingTimer)
             if(map.hasLayer(eewBaseGroup)) map.removeLayer(eewBaseGroup)
             if(map.hasLayer(tsunamiBaseGroup)) map.removeLayer(tsunamiBaseGroup)
@@ -1620,14 +1623,17 @@ const resetDefaultMenuTimer = ()=>{
     }, 60 * 1000);
 }
 let autoZoomInterval
-watch(isAutoZoom, (newVal)=>{
+const resetAutoZoomInterval = () => {
     clearInterval(autoZoomInterval)
-    if(newVal){
-        autoZoomInterval = setInterval(() => {
-            setView()
-        }, 1000);
-    }
-    else clearPendingFocus()
+    autoZoomInterval = null
+    if(isDisposed || !isAutoZoom.value) return
+    autoZoomInterval = setInterval(() => {
+        requestMapUpdate({ focus: true, fromPolling: true })
+    }, 1000)
+}
+watch(isAutoZoom, (newVal)=>{
+    resetAutoZoomInterval()
+    if(!newVal) clearPendingFocus()
 }, { immediate: true })
 const jmaWarnArea = computed(()=>{
     const jmaWarnArea = {}
@@ -1917,9 +1923,6 @@ onUnmounted(() => {
                             .location{
                                 width: 100%;
                                 font-size: 28px;
-                                white-space: nowrap;
-                                text-overflow: ellipsis;
-                                overflow: hidden;
                             }
                             .time{
                                 width: 100%;
