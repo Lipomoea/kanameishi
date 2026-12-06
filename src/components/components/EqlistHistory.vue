@@ -12,7 +12,7 @@
                     </div>
                 </div>
                 <div v-else class="intensity" :class="item.className">
-                    <div class="intensity-title">{{ item.intTitle || '预估烈度' }}</div>
+                    <div class="intensity-title">{{ item.intTitle || '预估最大烈度' }}</div>
                     <div class="csis" :class="{
                         'roman': settingsStore.mainSettings.useRomanCsis,
                         'scale-75': item.maxIntensity == '8',
@@ -25,8 +25,8 @@
                     <ScrollingText class="location" :text="item.hypocenter || '震源 調査中'" />
                     <div class="time">{{ item.originTime + ` (${formatTimeZone(item.timeZone)})` }}</div>
                     <div class="bottom">
-                        <div class="magnitude">{{ item.magnitude === -1 ? '規模 調査中' : 'M' + formatHistoryValue(item.magnitude, 1) }}</div>
-                        <div v-if="item.depth !== -1" class="depth">{{ formatHistoryValue(item.depth, 0, 'km') }}</div>
+                        <div class="magnitude">{{ item.magnitude == null ? '規模 調査中' : formatMagnitude(item.magnitude) }}</div>
+                        <div v-if="item.magnitude != null || item.depth != null" class="depth">{{ formatHistoryDepth(item) }}</div>
                         <div class="source">{{ (item.intReportId ? '*' : '') + item.source }}</div>
                     </div>
                 </div>
@@ -44,10 +44,11 @@
 import '@/assets/background.css';
 import { reactive, computed, inject, nextTick, onBeforeUnmount, watch } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
-import { defaultEqMessage, useStatusStore } from '@/stores/status';
+import { defaultEqMessage, earthquakeParameterFormats, useStatusStore } from '@/stores/status';
 import { openUrl, formatTimeZone, formatCsis, calcTimeDiff, formatShindo, getShindoRank, calcPassedTime, stampToTime, exactRound } from '@/utils/Utils';
 import { useTimeStore } from '@/stores/time';
 import { HistoryEvent } from '@/classes/EewEqlistClasses';
+import { formatMagnitude, formatDepth, getCalculationParameters } from '@/utils/EarthquakeParameters';
 import ScrollingText from './ScrollingText.vue';
 import { isTauri } from '@tauri-apps/api/core';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -66,7 +67,10 @@ const setView = inject('setView')
 const historyList = inject('historyList')
 const activeEewList = inject('activeEewList')
 
-const formatHistoryValue = (value, digits, suffix = '') => Number.isFinite(value) ? value.toFixed(digits) + suffix : '不明'
+const formatHistoryDepth = item => {
+    const { depthDigits, shallowText, unknownText } = earthquakeParameterFormats[`${item.source.toLowerCase()}Eqlist`]
+    return formatDepth(item, '', depthDigits, shallowText, unknownText)
+}
 const hasHypocenter = item => Number.isFinite(item.lat) && Number.isFinite(item.lng)
 const canDisplayOnMap = item => hasHypocenter(item) || item.source === 'JMA'
 const historyKey = item => `${item.source}:${item.id}`
@@ -86,7 +90,7 @@ const sorted = computed(() => flatted.value.sort((a, b) => calcTimeDiff(b.origin
 const eqlists = computed(() => sorted.value.filter(item => {
     if(!settingsStore.mainSettings.historySources.includes(item.source)) return false
     const threshold = settingsStore.historyMagnitudeThreshold(item.source)
-    return threshold === 0 || (Number.isFinite(item.magnitude) && item.magnitude >= threshold)
+    return threshold === 0 || item.calcMagnitude >= threshold
 }).slice(0, maxHistoryNumber))
 onBeforeUnmount(() => {
     stopReplay()
@@ -115,7 +119,7 @@ const startReplay = (item) => {
     statusStore.seisNetReplayDelay = passedTime
     replayState.itemId = historyKey(item)
     if (settingsStore.advancedSettings.mockOnReplay && settingsStore.advancedSettings.mockEew
-        && hasHypocenter(item) && Number.isFinite(item.magnitude) && Number.isFinite(item.depth)) {
+        && hasHypocenter(item)) {
         createMockEew(item)
     }
     resetAutoStopTimer()
@@ -160,8 +164,8 @@ const stopReplay = (resetDelay = true) => {
     }
 }
 const handleCopy = async (item) => {
-    const intensityTitle = item.intTitle || (item.useShindo ? '最大震度' : '预估最大烈度')
-    const content = `${item.hypocenter} ${item.originTime} (UTC${formatTimeZone(item.timeZone)}) M${formatHistoryValue(item.magnitude, 1)} ${formatHistoryValue(item.depth, 0, 'km')} ${intensityTitle}${item.useShindo ? formatShindo(item.maxIntensity, false) : item.maxIntensity}`
+    const unknownText = earthquakeParameterFormats[`${item.source.toLowerCase()}Eqlist`]?.unknownText
+    const content = `${item.hypocenter} ${item.originTime} (UTC${formatTimeZone(item.timeZone)}) ${formatMagnitude(item.magnitude, 'M', unknownText)} ${item.depthText} ${item.maxIntensityText}`
     try {
         if(isTauri()) {
             await writeText(content)
@@ -192,10 +196,9 @@ const displayOnMap = (item) => {
         const eqMessage = Object.assign({}, defaultEqMessage, item)
         eqMessage.historySource = item.source
         if(item.source === 'JMA') eqMessage.jmaEventId = item.id
-        eqMessage.magnitude = eqMessage.magnitude ?? -1
+        Object.assign(eqMessage, getCalculationParameters(eqMessage))
         eqMessage.source = 'history'
         eqMessage.title = eqMessage.titleText = '历史地震 ' + `(${item.source})`
-        eqMessage.depthText = '深度: ' + formatHistoryValue(eqMessage.depth, 0, 'km')
         eqMessage.reportTime = stampToTime(timeStore.getTimeStamp(), eqMessage.timeZone)
         if(!statusStore.map) return
         const newEvent = reactive(new HistoryEvent(statusStore.map, eqMessage, setView, historyList))
@@ -224,11 +227,10 @@ const createMockEew = (item) => {
         lat: item.lat,
         lng: item.lng,
         depth: item.depth,
-        depthText: '深度: ' + item.depth.toFixed(0) + 'km',
+        ...getCalculationParameters(item),
         originTime,
         originTimeText: '发震时间: ' + originTime,
         magnitude: item.magnitude,
-        magnitudeText: '震级: ' + item.magnitude.toFixed(1),
         useShindo: item.useShindo,
         maxIntensity: item.maxIntensity,
         maxIntensityText: (item.useShindo ? '推定最大震度: ' : '预估最大烈度: ') + item.maxIntensity

@@ -1,3 +1,4 @@
+import { formatMagnitude } from '@/utils/EarthquakeParameters';
 import { calcPassedTime, calcWaveDistance, calcReachTime, playSound, sendMyNotification, getClassLevel, focusWindow, calcCsisLevel, calcJmaShindoLevel, getShindoRank, timeToStamp, formatTimeZone, calcDistanceKm } from '@/utils/Utils';
 import travelTimes from '@/utils/TravelTimes';
 import { chimeUrls, iconUrls } from '@/utils/Urls';
@@ -12,7 +13,7 @@ import eewCircle from '@/assets/icon/hypocenter/eewCircle.svg';
 import cancelCircle from '@/assets/icon/hypocenter/cancelCircle.svg';
 import { intReportStation, JmaReportStation } from './StationClasses';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
-import { useStatusStore } from '@/stores/status';
+import { useStatusStore, earthquakeParameterFormats } from '@/stores/status';
 import { markRaw } from 'vue';
 
 const iconRadius = 20
@@ -108,7 +109,7 @@ export class EewEvent {
                 ${this.eqMessage.hypocenter}(${this.eqMessage.lat},${this.eqMessage.lng})<br>
                 ${this.eqMessage.depthText}<br>
                 ${this.eqMessage.originTime} (${formatTimeZone(this.eqMessage.timeZone)})<br>
-                M${this.eqMessage.magnitude.toFixed(1)}<br>
+                ${formatMagnitude(this.eqMessage.magnitude, 'M', earthquakeParameterFormats[this.eqMessage.source]?.unknownText)}<br>
                 ${this.eqMessage.maxIntensityText}
                 `, { permanent: false, direction: 'top', className: 'custom-tooltip' })
             this.hypoMarker.addTo(this.map)
@@ -214,12 +215,12 @@ export class EewEvent {
     }
     switchDrawWaves(passedTime, updated){
         let p_reach, p_radius, s_reach, s_radius
-        let p_info = calcWaveDistance(travelTimes.jma2001, true, this.eqMessage.depth, passedTime)
-        if(p_info.radius > this.maxRadius1) p_info = calcWaveDistance(travelTimes.jb, true, this.eqMessage.depth, passedTime)
+        let p_info = calcWaveDistance(travelTimes.jma2001, true, this.eqMessage.calcDepth, passedTime)
+        if(p_info.radius > this.maxRadius1) p_info = calcWaveDistance(travelTimes.jb, true, this.eqMessage.calcDepth, passedTime)
         p_reach = p_info.reach
         p_radius = p_info.radius
-        let s_info = calcWaveDistance(travelTimes.jma2001, false, this.eqMessage.depth, passedTime)
-        if(s_info.radius > this.maxRadius1) s_info = calcWaveDistance(travelTimes.jb, false, this.eqMessage.depth, passedTime)
+        let s_info = calcWaveDistance(travelTimes.jma2001, false, this.eqMessage.calcDepth, passedTime)
+        if(s_info.radius > this.maxRadius1) s_info = calcWaveDistance(travelTimes.jb, false, this.eqMessage.calcDepth, passedTime)
         s_reach = s_info.reach
         s_radius = s_info.radius
         if(updated) this.clearWaves()
@@ -255,7 +256,7 @@ export class EewEvent {
                 color = this.eqMessage.isWarn ? 'var(--swave-red)' : 'var(--swave-orange)'
                 break
             case 1:
-                const mag = this.eqMessage.magnitude
+                const mag = this.eqMessage.calcMagnitude
                 color = 
                     mag < 2 ? 'var(--swave-gray)' :
                     mag < 3 ? 'var(--swave-blue)' :
@@ -397,20 +398,20 @@ export class EewEvent {
             else {
                 Object.assign(this.eqMessage, eqMessage)
                 this.hypoLatLng = [this.eqMessage.lat, this.eqMessage.lng]
-                this.maxWaveRadius = Math.min(Math.max(50 * this.eqMessage.magnitude ** 2, 200), 2000)
+                this.maxWaveRadius = Math.min(Math.max(50 * this.eqMessage.calcMagnitude ** 2, 200), 2000)
                 if(this.isValidUserLatLng) {
                     this.userDist = calcDistanceKm(this.hypoLatLng, this.userLatLng)
-                    this.pReachTime = calcReachTime(this.userDist <= this.maxRadius1 ? travelTimes.jma2001 : travelTimes.jb, true, this.eqMessage.depth, this.userDist)
-                    this.sReachTime = calcReachTime(this.userDist <= this.maxRadius1 ? travelTimes.jma2001 : travelTimes.jb, false, this.eqMessage.depth, this.userDist)
+                    this.pReachTime = calcReachTime(this.userDist <= this.maxRadius1 ? travelTimes.jma2001 : travelTimes.jb, true, this.eqMessage.calcDepth, this.userDist)
+                    this.sReachTime = calcReachTime(this.userDist <= this.maxRadius1 ? travelTimes.jma2001 : travelTimes.jb, false, this.eqMessage.calcDepth, this.userDist)
                     this.userCsis = settingsStore.advancedSettings.forceCalcInt && !this.eqMessage.isAssumption ? 
-                        calcCsisLevel(this.eqMessage.magnitude, this.eqMessage.depth, this.userDist) : '?'
+                        calcCsisLevel(this.eqMessage.magnitude, this.eqMessage.calcDepth, this.userDist) : '?'
                     this.userShindo = 
                     this.nearestJmaLoc
                     ?
                         JSON.parse(this.eqMessage.warnArea).find(item => item.name == this.nearestJmaLoc.sect)?.intensity.replace('強', '+').replace('弱', '-')
                         ||
                         (settingsStore.advancedSettings.forceCalcInt && !this.eqMessage.isAssumption
-                        ? calcJmaShindoLevel(this.eqMessage.magnitude, this.eqMessage.depth, this.eqMessage.lat, this.eqMessage.lng, this.nearestJmaLoc)
+                        ? calcJmaShindoLevel(this.eqMessage.magnitude, this.eqMessage.calcDepth, this.eqMessage.lat, this.eqMessage.lng, this.nearestJmaLoc)
                         : '?')
                     :
                         '?'
@@ -439,7 +440,7 @@ export class EewEvent {
                     )
                 )
                 &&
-                (settingsStore.mainSettings.actionMag == 0 || this.eqMessage.magnitude >= settingsStore.mainSettings.actionMag)
+                (settingsStore.mainSettings.actionMag == 0 || this.eqMessage.calcMagnitude >= settingsStore.mainSettings.actionMag)
             ) this.shouldAction = true
             if(
                 this.nearestJmaLoc
@@ -531,7 +532,7 @@ export class EewEvent {
         }
         if(icon){
             sendMyNotification(`${eqMessage.titleText} ${eqMessage.reportNumText}`, 
-                `${eqMessage.hypocenterText}\n${eqMessage.depthText}\n${eqMessage.magnitudeText}\n${eqMessage.maxIntensityText}`, 
+                `${eqMessage.hypocenterText}\n${eqMessage.depthText}\n${eqMessage.magnitudeText}\n${eqMessage.maxIntensityText}`,
                 icon
             )
         }
@@ -632,7 +633,7 @@ export class EqlistEvent {
                 ${this.eqMessage.hypocenter}(${this.eqMessage.lat},${this.eqMessage.lng})<br>
                 ${this.eqMessage.depthText}<br>
                 ${this.eqMessage.originTime} (${formatTimeZone(this.eqMessage.timeZone)})<br>
-                M${this.eqMessage.magnitude == -1 ? '不明' : this.eqMessage.magnitude.toFixed(1)}<br>
+                ${formatMagnitude(this.eqMessage.magnitude, 'M', earthquakeParameterFormats[this.eqMessage.source]?.unknownText)}<br>
                 ${this.eqMessage.maxIntensityText}
                 `, { permanent: false, direction: 'top', className: 'custom-tooltip' })
             this.hypoMarker.addTo(this.map)    
@@ -690,7 +691,7 @@ export class EqlistEvent {
         if(settingsStore.mainSettings.onReport.focus) focusWindow()
         if(settingsStore.mainSettings.onReport.notification){
             sendMyNotification(`${eqMessage.titleText}`, 
-                `${eqMessage.hypocenterText}\n${eqMessage.depthText}\n${eqMessage.magnitudeText}\n${eqMessage.maxIntensityText}`, 
+                `${eqMessage.hypocenterText}\n${eqMessage.depthText}\n${eqMessage.magnitudeText}\n${eqMessage.maxIntensityText}`,
                 iconUrls.info
             )
         }
@@ -733,7 +734,7 @@ export class HistoryEvent extends EqlistEvent {
                 ${this.eqMessage.hypocenter}(${this.eqMessage.lat},${this.eqMessage.lng})<br>
                 ${this.eqMessage.depthText}<br>
                 ${this.eqMessage.originTime} (${formatTimeZone(this.eqMessage.timeZone)})<br>
-                M${this.eqMessage.magnitude == -1 ? '不明' : this.eqMessage.magnitude.toFixed(1)}<br>
+                ${formatMagnitude(this.eqMessage.magnitude, 'M', earthquakeParameterFormats[this.eqMessage.historySource?.toLowerCase() + 'Eqlist']?.unknownText)}<br>
                 ${this.eqMessage.maxIntensityText}
                 `, { permanent: false, direction: 'top', className: 'custom-tooltip' })
             this.hypoMarker.addTo(this.map)    

@@ -1,6 +1,7 @@
 // node etc/utils/test/float_boundaries.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { getCalculationParameters } from '../../../src/utils/EarthquakeParameters.js'
 
 const read = name => readFileSync(new URL(`../../../${name}`, import.meta.url), 'utf8')
 const section = (source, start, end) => {
@@ -55,7 +56,7 @@ for(const axis of ['lat', 'lng']) {
         const expected = delta <= 0
         assert.equal(finder.canMergeClusterResults(first, second), expected, `${axis} cluster boundary ${delta}`)
         for(const { match, eventSource } of matchers) {
-            assert.equal(match(first, { source: eventSource, ...second.hypocenter, originTime: stamp }), expected,
+            assert.equal(match(first, { source: eventSource, ...second.hypocenter, ...getCalculationParameters(second.hypocenter), originTime: stamp }), expected,
                 `${eventSource} ${axis} match boundary ${delta}`)
         }
     }

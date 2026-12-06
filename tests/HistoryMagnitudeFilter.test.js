@@ -6,6 +6,7 @@ import { computed, effectScope, nextTick, ref, watch } from 'vue'
 import * as dataSources from '../src/utils/DataSources.js'
 import * as settingsRestore from '../src/utils/SettingsRestore.js'
 import * as uiScale from '../src/utils/UiScale.js'
+import { getCalculationParameters, normalizeEarthquakeNumber } from '../src/utils/EarthquakeParameters.js'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 const evaluate = (source, dependencies) => new Function(...Object.keys(dependencies), source)(...Object.values(dependencies))
@@ -28,7 +29,9 @@ const createList = (settings, events) => {
     const end = source.indexOf('onBeforeUnmount(', start)
     assert(start >= 0 && end > start)
     return evaluate(source.slice(start, end) + '\nreturn eqlists', {
-        computed, sorted: ref(events), settingsStore: settings, maxHistoryNumber: 100,
+        computed, sorted: ref(events.map(event => ({ ...event,
+            ...getCalculationParameters({ magnitude: normalizeEarthquakeNumber(event.magnitude), depth: null }),
+        }))), settingsStore: settings, maxHistoryNumber: 100,
     })
 }
 

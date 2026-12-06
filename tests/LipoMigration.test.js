@@ -7,6 +7,7 @@ import * as dataSources from '../src/utils/DataSources.js'
 import * as settingsRestore from '../src/utils/SettingsRestore.js'
 import * as uiScale from '../src/utils/UiScale.js'
 import * as usgsData from '../src/utils/UsgsData.js'
+import * as earthquakeParameters from '../src/utils/EarthquakeParameters.js'
 import * as tsunami from '../src/utils/Tsunami.js'
 import { reportTime as tsunamiTime, tsunamiReport } from './fixtures/JmaTsunami.js'
 import { decodeKmaPewsMessage } from '../src/utils/KmaPews.js'
@@ -41,7 +42,7 @@ const setup = (dependencies = {}) => {
         get: async () => http.feed,
     }
     const { store, sourceTypes, getProviderLabel } = evaluateStore('src/stores/status.js', 'useStatusStore', {
-        ...dataSources, ...usgsData, ...tsunami, ...shindoUtils, ...jmaDetail, defineStore, Http: http,
+        ...dataSources, ...usgsData, ...earthquakeParameters, ...tsunami, ...shindoUtils, ...jmaDetail, defineStore, Http: http,
         eqUrls: {
             cencIr_http: 'https://example.test/cenc-ir', usgsEqlist_http: 'https://example.test/feed',
             jmaEqlist_http: 'https://example.test/quake',
@@ -54,9 +55,9 @@ const setup = (dependencies = {}) => {
         convertTimeString: (value, zone) => stampToTime(timeToStamp(value, zone), 8),
         calcTimeDiff: (a, az, b, bz) => timeToStamp(a, az) - timeToStamp(b, bz),
         getFEName: () => '', setClassName: (value, shindo, canceled) => canceled ? 'gray' : 'white',
-        calcCsisLevel: (magnitude, depth, distance) => {
+        calcCsisLevel: (magnitude, depth, distance, useSymbol = true) => {
             intensityCalculations.push([magnitude, depth, distance])
-            return Number.isFinite(magnitude) && magnitude >= 0 ? '3' : '?'
+            return Number.isFinite(magnitude) ? '3' : useSymbol ? '?' : '不明'
         },
         ElMessage: message => messages.push(message), playSound: sound => sounds.push(sound),
         focusWindow() {}, sendMyNotification() {},
@@ -336,12 +337,13 @@ test('Lipo applies source-specific zero fallbacks while preserving report depths
     const { store, intensityCalculations } = setup()
     for(const [source, depth, intensity, depthText] of [
         ['ceaEew', 0, '3', '深度: 0km'],
-        ['iclEew', 10, '3', '深度: 不明'],
-        ['kmaEew', 10, '0', '깊이: 불명'],
+        ['iclEew', null, '3', '深度: 不明'],
+        ['kmaEew', null, '0', '깊이: 불명'],
         ['kmaEqlist', 0, '0', '깊이: 0km'],
     ]) {
         store.setEqMessage(source, event(), 'lipo')
         assert.equal(store.eqMessage[source].depth, depth, source)
+        assert.equal(store.eqMessage[source].calcDepth, depth ?? 10, source)
         assert.equal(store.eqMessage[source].maxIntensity, intensity, source)
         assert.equal(store.eqMessage[source].depthText, depthText, source)
     }
@@ -363,7 +365,8 @@ test('CEA and ICL estimate missing intensity while KMA leaves it empty and keeps
         intensityCalculations.length = 0
         for(const source of ['ceaEew', 'iclEew', 'kmaEew', 'kmaEqlist']) {
             store.setEqMessage(source, event({ reportNum: index + 1, depth: missing, maxIntensity: missing }), 'lipo')
-            assert.equal(store.eqMessage[source].depth, 10, source)
+            assert.equal(store.eqMessage[source].depth, null, source)
+            assert.equal(store.eqMessage[source].calcDepth, 10, source)
             assert.equal(store.eqMessage[source].maxIntensity, source.startsWith('kma') ? '' : '3', source)
             assert.equal(store.eqMessage[source].isWarn, false, source)
         }
@@ -373,11 +376,13 @@ test('CEA and ICL estimate missing intensity while KMA leaves it empty and keeps
         assert.equal(store.history.kmaEqlist[0].depth, 0)
     }
     intensityCalculations.length = 0
-    for(const source of ['ceaEew', 'iclEew', 'kmaEew', 'kmaEqlist']) {
-        store.setEqMessage(source, event({ reportNum: 3, depth: 25, maxIntensity: 7 }), 'lipo')
-        assert.equal(store.eqMessage[source].depth, 25, source)
-        assert.equal(store.eqMessage[source].maxIntensity, '7', source)
-        if(source.endsWith('Eew')) assert.equal(store.eqMessage[source].isWarn, true, source)
+    for(const [index, magnitude] of [4.2, null].entries()) {
+        for(const source of ['ceaEew', 'iclEew', 'kmaEew', 'kmaEqlist']) {
+            store.setEqMessage(source, event({ reportNum: index + 3, magnitude, depth: 25, maxIntensity: 7 }), 'lipo')
+            assert.equal(store.eqMessage[source].depth, 25, source)
+            assert.equal(store.eqMessage[source].maxIntensity, '7', source)
+            if(source.endsWith('Eew')) assert.equal(store.eqMessage[source].isWarn, true, source)
+        }
     }
     assert.deepEqual(intensityCalculations, [])
 })
@@ -487,7 +492,8 @@ test('Lipo JMA translates cancellation and final/training flags with its upstrea
     assert.equal(message.isCanceled, false)
     assert.equal(message.isFinal, false)
     assert.equal(message.maxIntensity, '不明')
-    assert.equal(message.magnitude, -1)
+    assert.equal(message.magnitude, null)
+    assert.equal(message.calcMagnitude, 0)
     assert.equal(message.magnitudeText, 'マグニチュード: 不明')
 })
 
@@ -779,7 +785,7 @@ test('JMA/CWA history and replay keep kanji while display formatting and intensi
     const source = component.slice(component.indexOf('const createMockEew'), component.indexOf('</script>'))
     const pending = []
     const dependencies = {
-        statusStore: store, ...shindoUtils, replayLeadSeconds: 5, replayState: {},
+        statusStore: store, ...shindoUtils, ...earthquakeParameters, replayLeadSeconds: 5, replayState: {},
         timeStore: { getTimeStamp: () => 1 },
         dayjs: () => ({ add() { return this }, utcOffset() { return this }, format: () => event().originTime }),
         setTimeout: callback => pending.push(callback),
@@ -1130,6 +1136,177 @@ test('KMA history keeps UTC+9, raw I-XII intensity, zeros and missing optional f
     assert.equal(store.history.kmaEqlist.length, 0)
 })
 
+test('all live providers preserve nullable parameters and refresh calculation fields on every accepted update', () => {
+    const wolfx = data => ({
+        EventID: data.eventId, ID: data.eventId, Serial: data.reportNum, ReportNum: data.reportNum,
+        AnnouncedTime: data.reportTime, ReportTime: data.reportTime, OriginTime: data.originTime,
+        Title: 'test', Hypocenter: 'test', HypoCenter: 'test', Latitude: 35, Longitude: 140,
+        Depth: data.depth, Magnitude: data.magnitude, MaxIntensity: '3', WarnArea: [],
+    })
+    const cases = [
+        ['jmaEew', 'wolfx', wolfx],
+        ['jmaEew', 'lipo', data => data],
+        ['jmaEew', 'lipo', data => ({ ...data, source: 1 })],
+        ['cwaEew', 'wolfx', wolfx],
+        ['ceaEew', 'wolfx', data => ({ ...wolfx(data), MaxIntensity: 0 })],
+        ...['ceaEew', 'iclEew', 'kmaEew', 'cwaEqlist', 'cencEqlist', 'kmaEqlist'].map(source =>
+            [source, 'lipo', data => ({ ...data, maxIntensity: source === 'cwaEqlist' ? '3' : 0 })]),
+        ['cencEqlist', 'wolfx', data => ({ No1: {
+            EventID: data.eventId, ReportTime: data.reportTime, time: data.originTime, type: 'reviewed',
+            placeName: 'test', latitude: '35', longitude: '140', depth: data.depth == null ? '' : String(data.depth),
+            magnitude: data.magnitude == null ? '不明' : String(data.magnitude),
+        } })],
+        ['gqEew', 'globalquake', data => ({
+            Id: data.eventId, RevisionId: data.reportNum, OriginTime: data.originTimeStamp,
+            LastUpdatedTime: data.reportTimeStamp, Latitude: 35, Longitude: 140,
+            Depth: data.depth, Magnitude: data.magnitude,
+        })],
+        ['mockEew', 'mock', data => ({ ...data, id: data.eventId, lat: 35, lng: 140,
+            calcMagnitude: 99, calcDepth: 99, magnitudeText: 'stale', depthText: 'stale' })],
+        ['usgsEqlist', 'lipo', data => usgsPair(data).lipo],
+        ['usgsEqlist', 'usgs', data => usgsPair(data).geojson],
+    ]
+    for(const [source, provider, payload] of cases) {
+        const { store } = setup()
+        const states = [[null, null], [5, null], [null, 30], [0, 0], [-1, -1], [undefined, undefined], [4.5, 20], [null, null], [NaN, Infinity]]
+        for(const [index, [magnitude, depth]] of states.entries()) {
+            const stamp = event().reportTimeStamp + index * 60000
+            store.setEqMessage(source, payload(event({ magnitude, depth, reportNum: index + 1,
+                reportTimeStamp: stamp, reportTime: stampToTime(stamp, 0) })), provider)
+            const message = store.eqMessage[source]
+            const expectedMagnitude = source === 'jmaEew' && magnitude === 0 ? null : earthquakeParameters.normalizeEarthquakeNumber(magnitude)
+            const expectedDepth = ['jmaEew', 'iclEew', 'kmaEew'].includes(source) && depth === 0 ? null : earthquakeParameters.normalizeEarthquakeNumber(depth)
+            const label = `${source}/${provider} state ${index}`
+            assert.equal(message.magnitude, expectedMagnitude, label)
+            assert.equal(message.depth, expectedDepth, label)
+            assert.equal(message.calcMagnitude, expectedMagnitude ?? 0, label)
+            assert.equal(message.calcDepth, expectedDepth ?? 10, label)
+            if(['ceaEew', 'iclEew', 'gqEew', 'cencEqlist', 'usgsEqlist'].includes(source)) {
+                assert.equal(message.maxIntensity, expectedMagnitude == null ? '不明' : '3', label)
+                assert.equal(message.maxIntensityText, '预估最大烈度: ' + message.maxIntensity, label)
+            }
+            const unknownText = source.startsWith('kma') ? '불명' : '不明'
+            if(expectedMagnitude == null) assert(message.magnitudeText.endsWith(': ' + unknownText), label)
+            if(expectedDepth == null) assert(message.depthText.endsWith(': ' + unknownText), label)
+            assert.doesNotMatch(message.depthText, /不明km|null|undefined|NaN/, label)
+        }
+    }
+})
+
+test('JMA report sentinels and history strings normalize independently of EEW zero conventions', () => {
+    const { store } = setup()
+    const report = (type, magnitude, depth, time = '2026/11/04 01:02:03') => ({
+        earthquake: { time, maxScale: 30, hypocenter: { name: 'test', latitude: 35, longitude: 140, magnitude, depth } },
+        issue: { type, time: '2026/11/04 01:03:00' }, points: [],
+    })
+    for(const type of ['Destination', 'ScaleAndDestination', 'Foreign']) {
+        for(const value of [-1, null, undefined, 0, 10]) {
+            store.setEqMessage('jmaEqlist', report(type, value, value), 'p2pquake')
+            assert.equal(store.eqMessage.jmaEqlist.depth, value === -1 || value == null ? null : value)
+            assert.equal(store.eqMessage.jmaEqlist.magnitude, value === -1 || value == null ? null : value)
+        }
+    }
+    store.setEqMessage('jmaEqlist', report('ScalePrompt', -1, -1), 'p2pquake')
+    assert.equal(store.eqMessage.jmaEqlist.magnitude, 10)
+    store.setEqMessage('jmaEqlist', report('ScalePrompt', -1, -1, '2026/11/04 02:02:03'), 'p2pquake')
+    assert.equal(store.eqMessage.jmaEqlist.magnitude, null)
+    assert.equal(store.eqMessage.jmaEqlist.depth, null)
+    assert.equal(store.eqMessage.jmaEqlist.calcDepth, 10)
+    for(const [Title, magnitude, depth, expectedMagnitude, expectedDepth] of [
+        ['震度速報', '0', '0km', null, null],
+        ['遠地地震に関する情報', '7.5', '0km', 7.5, null],
+        ['震源・震度情報', '0', '0km', 0, 0],
+        ['震源・震度情報', '不明', '不明', null, null],
+        ['震源・震度情報', '', '', null, null],
+        ['震源・震度情報', null, undefined, null, null],
+    ]) {
+        store.setHistory('jmaEqlist', { No1: { Title, magnitude, depth, EventID: 'jma-history',
+            time_full: '2026/11/04 01:02:03', latitude: '35', longitude: '140', shindo: '3' } })
+        const item = store.history.jmaEqlist[0]
+        assert.equal(item.magnitude, expectedMagnitude)
+        assert.equal(item.depth, expectedDepth)
+        assert.equal(item.calcMagnitude, expectedMagnitude ?? 0)
+        assert.equal(item.calcDepth, expectedDepth ?? 10)
+    }
+})
+
+test('CENC history deduplication compares missing parameters as data rather than calculation defaults', () => {
+    for(const [lipoMagnitude, lipoDepth, wolfxMagnitude, wolfxDepth, count] of [
+        [null, null, '', '', 1], [null, 10, '0', '10', 2],
+        [0, null, '0', '10', 2], [5, null, '5', '0', 2],
+        [0, 0, '0', '0', 1], [-1, -1, '-1', '-1', 1],
+    ]) {
+        const { store } = setup()
+        store.setHistory('cencEqlist', [event({ magnitude: lipoMagnitude, depth: lipoDepth })], 'lipo')
+        store.setHistory('cencEqlist', { No1: { EventID: 'wolfx-id', type: 'reviewed',
+            time: event().originTime, latitude: '35', longitude: '140', magnitude: wolfxMagnitude, depth: wolfxDepth } }, 'wolfx')
+        assert.equal(store.history.cencEqlist.length, count)
+        for(const item of store.history.cencEqlist) {
+            assert.equal(item.calcMagnitude, item.magnitude ?? 0)
+            assert.equal(item.calcDepth, item.depth ?? 10)
+        }
+    }
+})
+
+test('USGS detects unknown-to-known changes even when calculation values stay identical', () => {
+    const { store } = setup()
+    const unknown = usgsPair({ magnitude: null, depth: null })
+    store.setEqMessage('usgsEqlist', unknown.lipo, 'lipo')
+    store.setHistory('usgsEqlist', [unknown.geojson], 'usgs')
+    assert.equal(store.history.usgsEqlist[0].magnitude, null)
+    assert.equal(store.history.usgsEqlist[0].depth, null)
+    assert.equal(store.history.usgsEqlist[0].calcMagnitude, 0)
+    assert.equal(store.history.usgsEqlist[0].calcDepth, 10)
+    const known = usgsPair({ magnitude: 0, depth: 10, reportTimeStamp: unknown.lipo.reportTimeStamp + 1 })
+    store.setEqMessage('usgsEqlist', known.geojson, 'usgs')
+    assert.equal(store.eqMessage.usgsEqlist.magnitude, 0)
+    assert.equal(store.eqMessage.usgsEqlist.depth, 10)
+    assert.equal(store.eqMessage.usgsEqlist.reportTimeStamp, known.lipo.reportTimeStamp)
+    assert.notEqual(usgsData.hashUsgsContent(usgsData.normalizeUsgsEvent(unknown.lipo, 'lipo')),
+        usgsData.hashUsgsContent(usgsData.normalizeUsgsEvent(known.lipo, 'lipo')))
+})
+
+test('history records populate localized parameter text fields just like live reports', () => {
+    const { store } = setup()
+    for(const [magnitude, depth, shindo, csis] of [[4.2, 10.5, '5弱', 5], [null, null, '', null], [0, 0, '0', 0]]) {
+        store.setHistory('jmaEqlist', { No1: {
+            EventID: 'jma-history', time_full: '2026/11/04 01:02:03', location: 'test',
+            latitude: '35', longitude: '140', magnitude: magnitude == null ? '' : String(magnitude),
+            depth: depth == null ? '' : depth + 'km', shindo,
+        } }, 'wolfx')
+        for(const source of ['cwaEqlist', 'cencEqlist', 'kmaEqlist']) {
+            store.setHistory(source, [event({ magnitude, depth, maxIntensity: source === 'cwaEqlist' ? shindo : csis })], 'lipo')
+        }
+        store.setHistory('usgsEqlist', [usgsPair({ magnitude, depth }).geojson], 'usgs')
+        const records = Object.values(store.history).flat()
+        assert.equal(records.length, 5)
+        const magnitudeValue = magnitude == null ? '不明' : magnitude.toFixed(1)
+        const depthValue = depth == null ? '不明' : depth.toFixed(0) + 'km'
+        const expected = {
+            JMA: ['マグニチュード: ' + magnitudeValue, '深さ: ' + (depth === 0 ? 'ごく浅い' : depthValue), '最大震度: ' + (shindo || '不明')],
+            CWA: ['規模: ' + magnitudeValue, '深度: ' + depthValue, '最大震度: ' + (shindo || '不明')],
+            CENC: ['震级: ' + magnitudeValue, '深度: ' + depthValue, '预估最大烈度: ' + (magnitude == null ? '不明' : '3')],
+            KMA: ['규모: ' + (magnitude == null ? '불명' : magnitudeValue), '깊이: ' + (depth == null ? '불명' : depthValue), '최대진도: ' + (csis ?? '불명')],
+            USGS: ['震级: ' + magnitudeValue, '深度: ' + depthValue, '预估最大烈度: ' + (magnitude == null ? '不明' : '3')],
+        }
+        for(const item of records) {
+            assert.deepEqual([item.magnitudeText, item.depthText, item.maxIntensityText], expected[item.source], item.source)
+            assert.equal(item.magnitude, magnitude)
+            assert.equal(item.depth, depth)
+            assert.equal(item.calcMagnitude, magnitude ?? 0)
+            assert.equal(item.calcDepth, depth ?? 10)
+        }
+    }
+    store.setEqMessage('kmaEqlist', event({ magnitude: null, depth: null }), 'lipo')
+    assert.equal(store.eqMessage.kmaEqlist.magnitudeText, '규모: 불명')
+    assert.equal(store.eqMessage.kmaEqlist.depthText, '깊이: 불명')
+    assert.match(store.eqMessage.kmaEqlist.maxIntensityText, /^최대진도: /)
+    store.setEqMessage('usgsEqlist', usgsPair().geojson, 'usgs')
+    assert.match(store.eqMessage.usgsEqlist.magnitudeText, /^震级: /)
+    assert.match(store.eqMessage.usgsEqlist.depthText, /^深度: /)
+    assert.match(store.eqMessage.usgsEqlist.maxIntensityText, /^预估最大烈度: /)
+})
+
 test('history map display supports JMA without a hypocenter and keeps equal IDs from different sources independent', () => {
     const tooltips = [], historyList = reactive([]), requested = []
     const statusStore = { map: { off() {} }, getIrDetail() {}, getJmaDetail: event => requested.push(event.eqMessage.jmaEventId) }
@@ -1143,28 +1320,37 @@ test('history map display supports JMA without a hypocenter and keeps equal IDs 
         removeMark() {}
     }
     const historySource = read('src/classes/EewEqlistClasses.js').split('export class HistoryEvent ')[1]
-    const HistoryEvent = new Function('EqlistEvent', 'statusStore', 'L', 'markRaw', 'formatTimeZone',
+    const HistoryEvent = new Function('EqlistEvent', 'statusStore', 'L', 'markRaw', 'formatTimeZone', 'formatMagnitude', 'earthquakeParameterFormats',
         'const cancelCrossIcon = {}, eqlistCrossIcon = {}; return class HistoryEvent ' + historySource)(
-        EqlistEvent, statusStore, L, markRaw, zone => `UTC+${zone}`)
+        EqlistEvent, statusStore, L, markRaw, zone => `UTC+${zone}`, earthquakeParameters.formatMagnitude,
+        { kmaEqlist: { unknownText: '불명' } })
     const component = read('src/components/components/EqlistHistory.vue')
-    const helpers = component.slice(component.indexOf('const formatHistoryValue'), component.indexOf('const maxHistoryNumber'))
+    const helpers = component.slice(component.indexOf('const hasHypocenter'), component.indexOf('const maxHistoryNumber'))
     const display = component.slice(component.indexOf('const displayIds'), component.indexOf('const createMockEew'))
     const dependencies = {
-        statusStore, historyList, defaultEqMessage: {}, reactive, computed, HistoryEvent,
+        statusStore, historyList, defaultEqMessage: { magnitudeText: '', depthText: '', maxIntensityText: '' },
+        reactive, computed, HistoryEvent, ...earthquakeParameters,
         timeStore: { getTimeStamp: () => Date.parse('2026-11-04T02:00:00Z') }, stampToTime, setView() {},
     }
-    const { displayOnMap, formatHistoryValue, displayIds } = new Function(...Object.keys(dependencies),
-        helpers + display + '\nreturn { displayOnMap, formatHistoryValue, displayIds };')(...Object.values(dependencies))
+    const { displayOnMap, displayIds } = new Function(...Object.keys(dependencies),
+        helpers + display + '\nreturn { displayOnMap, displayIds };')(...Object.values(dependencies))
     const missing = { id: 'kma-test', source: 'KMA', timeZone: 9, originTime: '2026-11-04 10:00:00',
-        magnitude: null, depth: null, lat: null, lng: 128, hypocenter: 'test', maxIntensityText: '최대진도: ?' }
+        magnitude: null, depth: null, lat: null, lng: 128, hypocenter: 'test', maxIntensity: '', useShindo: false,
+        magnitudeText: '규모: 불명', depthText: '깊이: 불명', maxIntensityText: '최대진도: 불명' }
     displayOnMap(missing)
     assert.equal(historyList.length, 0)
     displayOnMap({ ...missing, lat: 36 })
     assert.equal(historyList.length, 1)
-    assert.match(tooltips[0], /M不明/)
-    assert.match(tooltips[0], /深度: 不明/)
-    assert.equal(formatHistoryValue(0, 1), '0.0')
-    assert.equal(formatHistoryValue(-1.5, 1, 'km'), '-1.5km')
+    assert.match(tooltips[0], /M불명/)
+    assert.match(tooltips[0], /깊이: 불명/)
+    assert.match(tooltips[0], /최대진도: 불명/)
+    for(const field of ['maxIntensityText', 'magnitudeText', 'depthText']) {
+        assert.equal(historyList[0].eqMessage[field], missing[field], field)
+    }
+    assert.equal(historyList[0].eqMessage.magnitude, null)
+    assert.equal(historyList[0].eqMessage.depth, null)
+    assert.equal(historyList[0].eqMessage.calcMagnitude, 0)
+    assert.equal(historyList[0].eqMessage.calcDepth, 10)
     const jma = { ...missing, source: 'JMA' }
     displayOnMap(jma)
     assert.equal(historyList.length, 2)

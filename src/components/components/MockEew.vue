@@ -110,6 +110,7 @@
 </template>
 
 <script setup>
+import { normalizeEarthquakeNumber, getCalculationParameters } from '@/utils/EarthquakeParameters';
 import { useStatusStore } from '@/stores/status';
 import { useTimeStore } from '@/stores/time';
 import dayjs from 'dayjs';
@@ -192,14 +193,15 @@ const generateEqMessage = (form, index, id) => {
     form.reportDelay = form.reportDelay ?? defaultMessage.reportDelay
     form.lat = form.lat ?? defaultMessage.lat
     form.lng = form.lng ?? defaultMessage.lng
-    form.depth = form.depth ?? defaultMessage.depth
-    form.magnitude = form.magnitude ?? defaultMessage.magnitude
     const reportNum = index + 1
     const isFinal = reportNum == forms.length
     const reportNumText = `第${reportNum}报${isFinal ? '（最终）' : ''}`
     const hypocenter = '模拟·' + (form.hypocenter || getFEName(form.lat, form.lng))
-    const { lat, lng, depth, magnitude, isAssumption, isWarn, isCanceled } = form
-    const maxIntensity = form.maxIntensity == '自动' ? (useShindo.value ? calcMaxJmaShindoLevel(magnitude, depth, lat, lng, false) : calcCsisLevel(magnitude, depth)) : form.maxIntensity
+    const { lat, lng, isAssumption, isWarn, isCanceled } = form
+    const depth = normalizeEarthquakeNumber(form.depth)
+    const magnitude = normalizeEarthquakeNumber(form.magnitude)
+    const calculation = getCalculationParameters({ magnitude, depth })
+    const maxIntensity = form.maxIntensity == '自动' ? (useShindo.value ? calcMaxJmaShindoLevel(magnitude, calculation.calcDepth, lat, lng, false) : calcCsisLevel(magnitude, calculation.calcDepth, 0, false)) : form.maxIntensity
     const now = timeStore.getTimeStamp()
     const originTime = dayjs(now).add(form.originDelay, 'seconds').tz('Asia/Shanghai').format('YYYY-MM-DD HH:mm:ss')
     const reportTime = dayjs(now).add(form.reportDelay, 'seconds').tz('Asia/Shanghai').format('YYYY-MM-DD HH:mm:ss')
@@ -221,11 +223,10 @@ const generateEqMessage = (form, index, id) => {
         lat,
         lng,
         depth,
-        depthText: '深度: ' + depth.toFixed(0) + 'km',
+        ...calculation,
         originTime,
         originTimeText: '发震时间: ' + originTime,
         magnitude,
-        magnitudeText: '震级: ' + magnitude.toFixed(1),
         useShindo: useShindo.value,
         maxIntensity,
         maxIntensityText: (useShindo.value ? '推定最大震度: ' : '预估最大烈度: ') + maxIntensity

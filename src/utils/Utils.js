@@ -501,8 +501,10 @@ export const calcCsis = (m, dep = 10, dis = 0) => {
   const ceaCsis2 = calcCeaCsis(m, hypoDis);
   return (ceaCsis1 + ceaCsis2) / 2;
 };
-export const calcCsisLevel = (m, dep = 10, dis = 0) =>
-  getCsisLevelFromCsis(calcCsis(m, dep, dis));
+export const calcCsisLevel = (magnitude, dep = 10, dis = 0, useSymbol = true) => {
+  if (!Number.isFinite(magnitude)) return useSymbol ? "?" : "不明";
+  return getCsisLevelFromCsis(calcCsis(magnitude, dep, dis));
+};
 export const formatChineseTaiwan = str =>
   (str.startsWith("台湾") && !(str.includes("市") || str.includes("县"))
     ? "中国"
@@ -535,7 +537,7 @@ export const calcJmaShindoLevel = (
   loc,
   useSymbol = true,
 ) => {
-  if (dep > 150) return useSymbol ? "?" : "不明";
+  if (!Number.isFinite(mj) || dep > 150) return useSymbol ? "?" : "不明";
   const instShindo = calcJmaShindo(mj, dep, hypoLat, hypoLng, loc);
   const instShindo1 = Math.floor(Math.round(instShindo * 100) / 10) / 10;
   if (instShindo1 < 0.5) return "0";
@@ -623,7 +625,7 @@ export const calcMaxJmaShindoLevel = (
   hypoLng,
   useSymbol = true,
 ) => {
-  if (dep > 150) return useSymbol ? "?" : "不明";
+  if (!Number.isFinite(mj) || dep > 150) return useSymbol ? "?" : "不明";
   const locList = Object.keys(jmaSeisIntLoc);
   const maxInt = locList.reduce(
     (maxInt, currLoc) =>

@@ -63,13 +63,13 @@ export const matchesAssociatedEewHypocenter = (networkSource, result, eqMessage)
     if(eqMessage.isAssumption || eqMessage.isCanceled) return false
     if(!result?.hypocenter || !Number.isFinite(result.originStamp)) return false
     if(!Number.isFinite(eqMessage.lat) || !Number.isFinite(eqMessage.lng)) return false
-    if(!Number.isFinite(eqMessage.depth)) return false
+    if(!Number.isFinite(eqMessage.calcDepth)) return false
     const eewOriginStamp = timeToStamp(eqMessage.originTime, eqMessage.timeZone)
     if(!Number.isFinite(eewOriginStamp) || eewOriginStamp <= 0) return false
     const hypocenter = result.hypocenter
     return compareFloat(Math.abs(hypocenter.lat - eqMessage.lat), hypoInfEewMatchThreshold.lat) <= 0 &&
         compareFloat(calcLngDiff(hypocenter.lng, eqMessage.lng), hypoInfEewMatchThreshold.lng) <= 0 &&
-        Math.abs((hypocenter.depth ?? 10) - eqMessage.depth) <= hypoInfEewMatchThreshold.depth &&
+        Math.abs((hypocenter.depth ?? 10) - eqMessage.calcDepth) <= hypoInfEewMatchThreshold.depth &&
         Math.abs(result.originStamp - eewOriginStamp) <= hypoInfEewMatchThreshold.originStamp
 }
 

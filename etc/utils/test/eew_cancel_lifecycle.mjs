@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { getCalculationParameters } from '../../../src/utils/EarthquakeParameters.js'
 
 const read = name => readFileSync(new URL(`../../../${name}`, import.meta.url), 'utf8')
 const section = (source, start, end) => {
@@ -80,14 +81,15 @@ const createHarness = (source = 'jmaEew') => {
             await nextTick()
         },
         async deliver({ type = 0, quality = null, reportNum = 3, isCanceled = false, reportStamp = 0, id = 'same-event', ...fields } = {}) {
-            Object.assign(statusStore.eqMessage[source], {
+            const message = {
                 source, id, type, quality, reportNum, isCanceled,
                 reportTime: new Date(reportStamp).toISOString(), timeZone: 9,
                 isEew: true, isWarn: false, isAssumption: false, isFinal: false,
                 assumptionText: '', warnArea: '[]',
                 lat: 35, lng: 140, magnitude: 3, hypocenter: 'test', className: 'white',
                 ...fields,
-            })
+            }
+            Object.assign(statusStore.eqMessage[source], message, getCalculationParameters(message))
             await nextTick()
         }
     }

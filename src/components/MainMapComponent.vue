@@ -35,8 +35,8 @@
                                     <ScrollingText class="location" :text="event.eqMessage.hypocenter" />
                                     <div class="time">{{ event.eqMessage.originTime + ` (${formatTimeZone(event.eqMessage.timeZone)})` }}</div>
                                     <div class="bottom">
-                                        <div class="magnitude">{{ event.eqMessage.assumptionText || 'M' + event.eqMessage.magnitude.toFixed(1) }}</div>
-                                        <div class="depth">{{ event.eqMessage.assumptionText?'':event.eqMessage.depthText }}</div>
+                                        <div class="magnitude">{{ event.eqMessage.assumptionText || (event.eqMessage.magnitude == null ? '規模 調査中' : formatMagnitude(event.eqMessage.magnitude)) }}</div>
+                                        <div v-if="!event.eqMessage.assumptionText && (event.eqMessage.magnitude != null || event.eqMessage.depth != null)" class="depth">{{ event.eqMessage.depthText }}</div>
                                         <div class="type" v-if="settingsStore.advancedSettings.displayApiType">{{ event.eqMessage.source === 'gqEew' ? gqQualityLabels[event.eqMessage.quality] ?? '?' : getProviderLabel(event.eqMessage) }}</div>
                                     </div>
                                 </div>
@@ -120,8 +120,8 @@
                                     <ScrollingText class="location" :text="event.eqMessage.hypocenter || '震源 調査中'" />
                                     <div class="time">{{ event.eqMessage.originTime + ` (${formatTimeZone(event.eqMessage.timeZone)})` }}</div>
                                     <div class="bottom">
-                                        <div class="magnitude">{{ event.eqMessage.magnitude != -1 ? 'M' + event.eqMessage.magnitude.toFixed(1) : '規模 調査中' }}</div>
-                                        <div class="depth">{{ event.eqMessage.depth != -1 ? event.eqMessage.depthText : '' }}</div>
+                                        <div class="magnitude">{{ event.eqMessage.magnitude == null ? '規模 調査中' : formatMagnitude(event.eqMessage.magnitude) }}</div>
+                                        <div v-if="event.eqMessage.magnitude != null || event.eqMessage.depth != null" class="depth">{{ event.eqMessage.depthText }}</div>
                                         <div class="type" v-if="settingsStore.advancedSettings.displayApiType">{{ getProviderLabel(event.eqMessage) }}</div>
                                     </div>
                                 </div>
@@ -392,6 +392,7 @@
 </template>
 
 <script setup>
+import { formatMagnitude } from '@/utils/EarthquakeParameters';
 import L from 'leaflet';
 import 'leaflet.vectorgrid';
 import 'leaflet/dist/leaflet.css';
@@ -1154,7 +1155,7 @@ const loadMaps = async (retries = 0) => {
                     let maxInt = 0
                     newVal.forEach(info=>{
                         const dist = pointDistToCnArea([info.lng, info.lat], layer.feature)
-                        const int = Number(calcCsisLevel(info.magnitude, info.depth, dist))
+                        const int = Number(calcCsisLevel(info.magnitude, info.calcDepth, dist))
                         if(int > maxInt) maxInt = int
                     })
                     if(maxInt > 0){
@@ -1169,7 +1170,7 @@ const loadMaps = async (retries = 0) => {
                     let maxInt = 0
                     newVal.forEach(info=>{
                         const dist = pointDistToKrArea([info.lng, info.lat], layer.feature)
-                        const int = Number(calcCsisLevel(info.magnitude, info.depth, dist))
+                        const int = Number(calcCsisLevel(info.magnitude, info.calcDepth, dist))
                         if(int > maxInt) maxInt = int
                     })
                     if(maxInt > 0){
@@ -1651,8 +1652,8 @@ const jmaWarnArea = computed(()=>{
         if(settingsStore.advancedSettings.forceCalcInt) {
             for(let id in jmaSeisIntLoc) {
                 for(let eew of jpEewInfoList.value) {
-                    const { magnitude, depth, lat, lng } = eew
-                    const intensity = calcJmaShindoLevel(magnitude, depth, lat, lng, jmaSeisIntLoc[id], false)
+                    const { magnitude, calcDepth, lat, lng } = eew
+                    const intensity = calcJmaShindoLevel(magnitude, calcDepth, lat, lng, jmaSeisIntLoc[id], false)
                     if(getShindoRank(intensity) < 1) continue
                     const name = jmaSeisIntLoc[id].sect
                     const className = setClassName(intensity, true)
@@ -1717,10 +1718,10 @@ const shindoList = computed(() => {
 })
 const displayIntensityLists = computed(() => selectIntensityDisplayLists(csisList.value, shindoList.value, classNameArray))
 const jpEewInfoList = computed(()=>{
-    const jpEewList = activeEewList.filter(event=>!(event.eqMessage.isCanceled || event.eqMessage.isAssumption))
+    const jpEewList = activeEewList.filter(event=>!(event.eqMessage.isCanceled || event.eqMessage.isAssumption) && Number.isFinite(event.eqMessage.magnitude))
     const jpEewInfoList = jpEewList.map(event=>{
-        const { magnitude, depth, lat, lng } = event.eqMessage
-        return { magnitude, depth, lat, lng }
+        const { magnitude, calcDepth, lat, lng } = event.eqMessage
+        return { magnitude, calcDepth, lat, lng }
     })
     return jpEewInfoList
 })
@@ -1734,9 +1735,9 @@ const eewInfoList = computed(()=>{
         : activeEqlistList.value.filter(event=>event.hypoMarker && !event.eqMessage.isCanceled)
         : eqlistList.filter(event=>event.hypoMarker && !event.eqMessage.isCanceled)
         : activeEewList.filter(event=>!(event.eqMessage.isCanceled || event.eqMessage.isAssumption))
-    const eewInfoList = eewList.map(event=>{
-        const { magnitude, depth, lat, lng } = event.eqMessage
-        return { magnitude, depth, lat, lng }
+    const eewInfoList = eewList.filter(event => Number.isFinite(event.eqMessage.magnitude)).map(event=>{
+        const { magnitude, calcDepth, lat, lng } = event.eqMessage
+        return { magnitude, calcDepth, lat, lng }
     })
     return eewInfoList
 })

@@ -59,18 +59,18 @@ watch(eqMessage, (newVal)=>{
     let time
     if(newVal.isEew){
         if(newVal.isCanceled) time = 20 * 1000
-        else if(newVal.isWarn) time = Math.max(newVal.magnitude, 6) * 60 * 1000
-        else time = Math.max(newVal.magnitude, 3) * 60 * 1000
+        else if(newVal.isWarn) time = Math.max(newVal.calcMagnitude, 6) * 60 * 1000
+        else time = Math.max(newVal.calcMagnitude, 3) * 60 * 1000
     }
     else{
         time = 300 * 1000
-        if(newVal.className.includes('orange') || newVal.magnitude >= 6.0){
+        if(newVal.className.includes('orange') || newVal.calcMagnitude >= 6.0){
             time = 600 * 1000
         }
-        if(newVal.className.includes('red') || newVal.magnitude >= 7.0){
+        if(newVal.className.includes('red') || newVal.calcMagnitude >= 7.0){
             time = 900 * 1000
         }
-        if(newVal.className == 'purple' || newVal.magnitude >= 7.5){
+        if(newVal.className == 'purple' || newVal.calcMagnitude >= 7.5){
             time = 1200 * 1000
         }
         if(newVal.isCanceled) time = 60 * 1000
@@ -91,7 +91,7 @@ watch(eqMessage, (newVal)=>{
             if(i == activeEewList.length){
                 if(statusStore.map){
                     if(time > 0 && (settingsStore.actionWhiteListArr.some(key => newVal.hypocenter.includes(key)) || props.source != 'gqEew' 
-                        || (settingsStore.mainSettings.gqActionMag == 0 || newVal.magnitude >= settingsStore.mainSettings.gqActionMag)
+                        || (settingsStore.mainSettings.gqActionMag == 0 || newVal.calcMagnitude >= settingsStore.mainSettings.gqActionMag)
                     )) {
                         const newEvent = reactive(new EewEvent(statusStore.map, Object.assign({}, newVal), activeEewList, handleTempEqlists, setView))
                         activeEewList.unshift(newEvent)
@@ -104,7 +104,7 @@ watch(eqMessage, (newVal)=>{
     else {
         let i = 0
         const shouldUpdate = settingsStore.actionWhiteListArr.some(key => newVal.hypocenter.includes(key)) || newVal.source != 'usgsEqlist'
-            || settingsStore.mainSettings.usgsActionMag == 0 || newVal.magnitude >= settingsStore.mainSettings.usgsActionMag
+            || settingsStore.mainSettings.usgsActionMag == 0 || newVal.calcMagnitude >= settingsStore.mainSettings.usgsActionMag
         while(i < eqlistList.length){
             if(newVal.source == eqlistList[i].eqMessage.source){
                 if(shouldUpdate) {

@@ -10,6 +10,7 @@ import { normalizeJmaTsunami, normalizeNmefcTsunami, shouldAcceptJmaTsunami, get
 import { isTauri } from '@tauri-apps/api/core';
 import { getFEName } from '@/utils/FERegions';
 import { normalizeUsgsEvent, hashUsgsContent } from '@/utils/UsgsData';
+import { normalizeEarthquakeNumber, parseEarthquakeNumber, getCalculationParameters, formatEarthquakeParameters } from '@/utils/EarthquakeParameters';
 import { JmaEarthquakeDetailCache } from '@/features/history/JmaEarthquakeDetail';
 import {
     dataSourceProviders,
@@ -46,11 +47,12 @@ export const defaultEqMessage = {
     hypocenterText: '',
     lat: 0,
     lng: 0,
-    depth: 0,
+    depth: null,
     depthText: '',
     originTime: '',
     originTimeText: '',
-    magnitude: 0,
+    magnitude: null,
+    ...getCalculationParameters({ magnitude: null, depth: null }),
     magnitudeText: '',
     useShindo: false,
     maxIntensity: '',
@@ -140,28 +142,58 @@ const jmaDetailRequests = new WeakMap()
 
 const formatLipoNumber = (value, digits, unknown = '不明') => Number.isFinite(value) ? value.toFixed(digits) : unknown
 
+export const earthquakeParameterFormats = {
+    jmaEew: { magnitudePrefix: 'マグニチュード: ', depthPrefix: '深さ: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    cwaEew: { magnitudePrefix: '規模: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    ceaEew: { magnitudePrefix: '震级: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    iclEew: { magnitudePrefix: '震级: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    kmaEew: { magnitudePrefix: '규모: ', depthPrefix: '깊이: ', depthDigits: 0, shallowText: '', unknownText: '불명' },
+    gqEew: { magnitudePrefix: '震级: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    mockEew: { magnitudePrefix: '震级: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    jmaEqlist: { magnitudePrefix: 'マグニチュード: ', depthPrefix: '深さ: ', depthDigits: 0, shallowText: 'ごく浅い', unknownText: '不明' },
+    cwaEqlist: { magnitudePrefix: '規模: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    cencEqlist: { magnitudePrefix: '震级: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+    kmaEqlist: { magnitudePrefix: '규모: ', depthPrefix: '깊이: ', depthDigits: 0, shallowText: '', unknownText: '불명' },
+    usgsEqlist: { magnitudePrefix: '震级: ', depthPrefix: '深度: ', depthDigits: 0, shallowText: '', unknownText: '不明' },
+}
+
+const formatHistoryTextFields = item => {
+    const format = earthquakeParameterFormats[`${item.source.toLowerCase()}Eqlist`]
+    const intensityTitle = item.intTitle || (item.useShindo ? '最大震度' : '预估最大烈度')
+    const maxIntensity = item.useShindo ? formatShindo(item.maxIntensity, false) : item.maxIntensity
+    const intensity = maxIntensity == null || maxIntensity === '' || maxIntensity === '?'
+        ? format.unknownText : maxIntensity
+    return {
+        ...formatEarthquakeParameters(item, format),
+        maxIntensityText: `${intensityTitle}: ${intensity}`,
+    }
+}
+
 const createUsgsMessage = event => {
     const originTime = stampToTime(event.originTimeStamp, systemTimeZone)
     const translated = Number.isFinite(event.latitude) && Number.isFinite(event.longitude)
         ? getFEName(event.latitude, event.longitude) : ''
     const hypocenter = translated || event.epicenter
     const title = 'USGS' + (event.reviewType.toLowerCase() === 'reviewed' ? '正式' : '自动') + '测定'
-    const maxIntensity = event.magnitude == null || event.depth == null ? '?' : calcCsisLevel(event.magnitude, event.depth, 0)
+    const calculation = getCalculationParameters(event)
+    const maxIntensity = calcCsisLevel(event.magnitude, calculation.calcDepth, 0, false)
     return {
         source: 'usgsEqlist', id: event.id, timeZone: systemTimeZone, useShindo: false,
         reviewType: event.reviewType,
         title, titleText: title, hypocenter, hypocenterText: '震中: ' + hypocenter,
-        lat: event.latitude, lng: event.longitude, depth: event.depth ?? -1,
-        depthText: '深度: ' + (event.depth == null ? '不明' : event.depth.toFixed(0) + 'km'),
+        lat: event.latitude, lng: event.longitude, depth: event.depth,
+        ...calculation, ...formatEarthquakeParameters(event, earthquakeParameterFormats.usgsEqlist),
         originTime, originTimeStamp: event.originTimeStamp, originTimeText: '发震时间: ' + originTime,
         reportTime: stampToTime(event.versionTime, systemTimeZone), reportTimeStamp: event.versionTime,
-        magnitude: event.magnitude ?? -1, magnitudeText: '震级: ' + formatLipoNumber(event.magnitude, 1),
+        magnitude: event.magnitude,
         maxIntensity, maxIntensityText: '预估最大烈度: ' + maxIntensity,
         className: setClassName(maxIntensity, false), url: event.url,
     }
 }
 
 const cencHistoryTolerance = 1e-9
+const sameCencParameter = (left, right) => left == null || right == null
+    ? left === right : Math.abs(left - right) <= cencHistoryTolerance
 
 const isSameCencHistoryEvent = (event1, event2) => {
     const stamp1 = timeToStamp(event1.originTime, event1.timeZone)
@@ -170,8 +202,8 @@ const isSameCencHistoryEvent = (event1, event2) => {
         && stamp1 === stamp2
         && Math.abs(event1.lat - event2.lat) <= cencHistoryTolerance
         && Math.abs(event1.lng - event2.lng) <= cencHistoryTolerance
-        && Math.abs(event1.depth - event2.depth) <= cencHistoryTolerance
-        && Math.abs(event1.magnitude - event2.magnitude) <= cencHistoryTolerance
+        && sameCencParameter(event1.depth, event2.depth)
+        && sameCencParameter(event1.magnitude, event2.magnitude)
 }
 
 export const useStatusStore = defineStore('statusStore', {
@@ -339,7 +371,7 @@ export const useStatusStore = defineStore('statusStore', {
                 .map(event => {
                     const message = createUsgsMessage(event)
                     return {
-                        ...message, source: 'USGS', depth: event.depth, magnitude: event.magnitude,
+                        ...message, source: 'USGS',
                         hypocenter: (event.reviewType.toLowerCase() === 'reviewed' ? '' : '(A)') + message.hypocenter,
                     }
                 })
@@ -384,6 +416,7 @@ export const useStatusStore = defineStore('statusStore', {
                     }
                 }
                 const eqMessage = { ...this.eqMessage[source] }
+                let estimateMaxIntensity = false
                 switch(source){
                     case 'jmaEew':{
                         eqMessage.isEew = true
@@ -406,12 +439,10 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.title = trainingText + data.Title
                                 eqMessage.lat = data.Latitude
                                 eqMessage.lng = data.Longitude
-                                eqMessage.depth = data.Depth
-                                eqMessage.depthText = '深さ: ' + data.Depth + 'km'
+                                eqMessage.depth = normalizeEarthquakeNumber(data.Depth === 0 ? null : data.Depth)
                                 eqMessage.originTime = data.OriginTime.replace(/\//g, '-')
                                 eqMessage.originTimeText = '発震時刻: ' + data.OriginTime.replace(/\//g, '-') + ' (JST)'
-                                eqMessage.magnitude = data.Magnitude
-                                eqMessage.magnitudeText = 'マグニチュード: ' + data.Magnitude.toFixed(1)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.Magnitude === 0 ? null : data.Magnitude)
                                 eqMessage.maxIntensity = formatShindo(data.MaxIntensity, false)
                                 if(data.isCancel){
                                     eqMessage.reportNumText = 'キャンセル報'
@@ -453,12 +484,10 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.title = trainingText + `緊急地震速報（${infoTypeName}）`
                                 eqMessage.lat = data.latitude ?? null
                                 eqMessage.lng = data.longitude ?? null
-                                eqMessage.depth = data.depth ?? -1
-                                eqMessage.depthText = '深さ: ' + (data.depth == null ? '不明' : data.depth + 'km')
+                                eqMessage.depth = normalizeEarthquakeNumber(data.depth === 0 ? null : data.depth)
                                 eqMessage.originTime = data.originTime || ''
                                 eqMessage.originTimeText = '発震時刻: ' + eqMessage.originTime + ' (JST)'
-                                eqMessage.magnitude = data.magnitude ?? -1
-                                eqMessage.magnitudeText = 'マグニチュード: ' + formatLipoNumber(data.magnitude, 1)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude === 0 ? null : data.magnitude)
                                 eqMessage.maxIntensity = formatShindo(data.maxIntensity, false)
                                 if(data.isCanceled){
                                     eqMessage.reportNumText = 'キャンセル報'
@@ -505,12 +534,10 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震央: ' + data.HypoCenter
                                 eqMessage.lat = data.Latitude
                                 eqMessage.lng = data.Longitude
-                                eqMessage.depth = data.Depth
-                                eqMessage.depthText = '深度: ' + data.Depth + 'km'
+                                eqMessage.depth = normalizeEarthquakeNumber(data.Depth)
                                 eqMessage.originTime = data.OriginTime
                                 eqMessage.originTimeText = '時間: ' + data.OriginTime
-                                eqMessage.magnitude = data.Magnitude
-                                eqMessage.magnitudeText = '規模: ' + data.Magnitude.toFixed(1)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.Magnitude)
                                 eqMessage.maxIntensity = formatShindo(data.MaxIntensity, false)
                                 eqMessage.maxIntensityText = '預估最大震度: ' + eqMessage.maxIntensity
                                 eqMessage.isWarn = getShindoRank(eqMessage.maxIntensity) >= 5
@@ -531,13 +558,12 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震中: ' + data.HypoCenter
                                 eqMessage.lat = data.Latitude
                                 eqMessage.lng = data.Longitude
-                                eqMessage.depth = data.Depth ?? 10
-                                eqMessage.depthText = '深度: ' + (data.Depth == null ? '不明' : data.Depth + 'km')
+                                eqMessage.depth = normalizeEarthquakeNumber(data.Depth)
                                 eqMessage.originTime = data.OriginTime
                                 eqMessage.originTimeText = '发震时间: ' + eqMessage.originTime
-                                eqMessage.magnitude = data.Magnitude
-                                eqMessage.magnitudeText = '震级: ' + eqMessage.magnitude.toFixed(1)
-                                eqMessage.maxIntensity = data.MaxIntensity ? data.MaxIntensity.toFixed(0) : calcCsisLevel(eqMessage.magnitude, eqMessage.depth, 0)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.Magnitude)
+                                estimateMaxIntensity = !data.MaxIntensity
+                                eqMessage.maxIntensity = data.MaxIntensity ? data.MaxIntensity.toFixed(0) : ''
                                 eqMessage.maxIntensityText = '预估最大烈度: ' + eqMessage.maxIntensity
                                 eqMessage.isWarn = Number(eqMessage.maxIntensity) >= 6.5
                                 break
@@ -552,13 +578,12 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震中: ' + data.epicenter
                                 eqMessage.lat = data.latitude
                                 eqMessage.lng = data.longitude
-                                eqMessage.depth = data.depth ?? 10
-                                eqMessage.depthText = '深度: ' + (data.depth == null ? '不明' : data.depth + 'km')
+                                eqMessage.depth = normalizeEarthquakeNumber(data.depth)
                                 eqMessage.originTime = data.originTime
                                 eqMessage.originTimeText = '发震时间: ' + eqMessage.originTime
-                                eqMessage.magnitude = data.magnitude ?? -1
-                                eqMessage.magnitudeText = '震级: ' + formatLipoNumber(data.magnitude, 1)
-                                eqMessage.maxIntensity = data.maxIntensity ? data.maxIntensity.toFixed(0) : calcCsisLevel(eqMessage.magnitude, eqMessage.depth, 0)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
+                                estimateMaxIntensity = !data.maxIntensity
+                                eqMessage.maxIntensity = data.maxIntensity ? data.maxIntensity.toFixed(0) : ''
                                 eqMessage.maxIntensityText = '预估最大烈度: ' + eqMessage.maxIntensity
                                 eqMessage.isWarn = Number(eqMessage.maxIntensity) >= 6.5
                                 break
@@ -578,13 +603,12 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震中: ' + data.epicenter
                                 eqMessage.lat = data.latitude
                                 eqMessage.lng = data.longitude
-                                eqMessage.depth = data.depth || 10
-                                eqMessage.depthText = '深度: ' + (data.depth ? data.depth.toFixed(0) + 'km' : '不明')
+                                eqMessage.depth = normalizeEarthquakeNumber(data.depth === 0 ? null : data.depth)
                                 eqMessage.originTime = data.originTime
                                 eqMessage.originTimeText = '发震时间: ' + eqMessage.originTime
-                                eqMessage.magnitude = data.magnitude ?? -1
-                                eqMessage.magnitudeText = '震级: ' + formatLipoNumber(data.magnitude, 1)
-                                eqMessage.maxIntensity = data.maxIntensity ? data.maxIntensity.toFixed(0) : calcCsisLevel(eqMessage.magnitude, eqMessage.depth, 0)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
+                                estimateMaxIntensity = !data.maxIntensity
+                                eqMessage.maxIntensity = data.maxIntensity ? data.maxIntensity.toFixed(0) : ''
                                 eqMessage.maxIntensityText = '预估最大烈度: ' + eqMessage.maxIntensity
                                 eqMessage.isWarn = Number(eqMessage.maxIntensity) >= 6.5
                                 break
@@ -604,12 +628,10 @@ export const useStatusStore = defineStore('statusStore', {
                         eqMessage.hypocenterText = '위치: ' + eqMessage.hypocenter
                         eqMessage.lat = data.latitude
                         eqMessage.lng = data.longitude
-                        eqMessage.depth = data.depth || 10
-                        eqMessage.depthText = '깊이: ' + (data.depth ? data.depth + 'km' : '불명')
+                        eqMessage.depth = normalizeEarthquakeNumber(data.depth === 0 ? null : data.depth)
                         eqMessage.originTime = data.originTime
                         eqMessage.originTimeText = '발생시각: ' + eqMessage.originTime
-                        eqMessage.magnitude = data.magnitude ?? -1
-                        eqMessage.magnitudeText = '규모: ' + formatLipoNumber(data.magnitude, 1, '불명')
+                        eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
                         eqMessage.maxIntensity = formatLipoNumber(data.maxIntensity, 0, '')
                         eqMessage.maxIntensityText = '최대예상진도: ' + eqMessage.maxIntensity
                         eqMessage.isWarn = Number(eqMessage.maxIntensity) >= 6.5
@@ -628,13 +650,11 @@ export const useStatusStore = defineStore('statusStore', {
                             eqMessage.titleText = 'GlobalQuake地震预警'
                             eqMessage.lat = data.Latitude
                             eqMessage.lng = data.Longitude
-                            eqMessage.depth = data.Depth
-                            eqMessage.depthText = '深度: ' + (eqMessage.depth == null ? '不明' : eqMessage.depth.toFixed(0) + 'km')
+                            eqMessage.depth = normalizeEarthquakeNumber(data.Depth)
                             eqMessage.originTime = stampToTime(new Date(data.OriginTime).getTime(), systemTimeZone)
                             eqMessage.originTimeText = '发震时间: ' + eqMessage.originTime
-                            eqMessage.magnitude = data.Magnitude
-                            eqMessage.magnitudeText = '震级: ' + (eqMessage.magnitude == null ? '不明' : eqMessage.magnitude.toFixed(1))
-                            eqMessage.maxIntensity = calcCsisLevel(eqMessage.magnitude, eqMessage.depth, 0)
+                            eqMessage.magnitude = normalizeEarthquakeNumber(data.Magnitude)
+                            estimateMaxIntensity = true
                             eqMessage.isWarn = Number(eqMessage.maxIntensity) >= 7.5
                         }
                         if(eqMessage.isCanceled) {
@@ -655,6 +675,8 @@ export const useStatusStore = defineStore('statusStore', {
                     }
                     case 'mockEew': {
                         Object.assign(eqMessage, data)
+                        eqMessage.depth = normalizeEarthquakeNumber(data.depth)
+                        eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
                         eqMessage.assumptionText = eqMessage.isAssumption ? '假定震源要素' : ''
                         if(eqMessage.useShindo) {
                             eqMessage.maxIntensity = formatShindo(eqMessage.maxIntensity, false)
@@ -691,10 +713,8 @@ export const useStatusStore = defineStore('statusStore', {
                                     eqMessage.hypocenterText = '震源地: 調査中'
                                     eqMessage.lat = null
                                     eqMessage.lng = null
-                                    eqMessage.depth = -1
-                                    eqMessage.depthText = '深さ: 調査中'
-                                    eqMessage.magnitude = -1
-                                    eqMessage.magnitudeText = 'マグニチュード: 調査中'
+                                    eqMessage.depth = null
+                                    eqMessage.magnitude = null
                                 }
                                 break
                             case 'Destination':
@@ -704,10 +724,8 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震源地: ' + eqMessage.hypocenter
                                 eqMessage.lat = data.earthquake.hypocenter.latitude
                                 eqMessage.lng = data.earthquake.hypocenter.longitude
-                                eqMessage.depth = data.earthquake.hypocenter.depth
-                                eqMessage.depthText = '深さ: ' + (eqMessage.depth == 0 ? 'ごく浅い' : eqMessage.depth + 'km')
-                                eqMessage.magnitude = data.earthquake.hypocenter.magnitude
-                                eqMessage.magnitudeText = 'マグニチュード: ' + eqMessage.magnitude.toFixed(1)
+                                eqMessage.depth = normalizeEarthquakeNumber(data.earthquake.hypocenter.depth === -1 ? null : data.earthquake.hypocenter.depth)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.earthquake.hypocenter.magnitude === -1 ? null : data.earthquake.hypocenter.magnitude)
                                 if(isNewEvent){
                                     eqMessage.maxIntensity = '不明'
                                     eqMessage.maxIntensityText = '最大震度: 不明'
@@ -746,10 +764,8 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震源地: ' + eqMessage.hypocenter
                                 eqMessage.lat = data.earthquake.hypocenter.latitude
                                 eqMessage.lng = data.earthquake.hypocenter.longitude
-                                eqMessage.depth = data.earthquake.hypocenter.depth
-                                eqMessage.depthText = '深さ: ' + (eqMessage.depth == -1 ? '不明' : eqMessage.depth == 0 ? 'ごく浅い' : eqMessage.depth + 'km')
-                                eqMessage.magnitude = data.earthquake.hypocenter.magnitude
-                                eqMessage.magnitudeText = 'マグニチュード: ' + (eqMessage.magnitude == -1 ? '不明' : eqMessage.magnitude.toFixed(1))
+                                eqMessage.depth = normalizeEarthquakeNumber(data.earthquake.hypocenter.depth === -1 ? null : data.earthquake.hypocenter.depth)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.earthquake.hypocenter.magnitude === -1 ? null : data.earthquake.hypocenter.magnitude)
                                 eqMessage.maxIntensity = data.earthquake.maxScale == -1 ? '不明' : getShindoFromInstShindo(data.earthquake.maxScale / 10, false)
                                 eqMessage.maxIntensityText = '最大震度: ' + eqMessage.maxIntensity
                                 eqMessage.warnArea = JSON.stringify(data.points.map(point => {
@@ -780,12 +796,10 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震央: ' + eqMessage.hypocenter
                                 eqMessage.lat = data.latitude
                                 eqMessage.lng = data.longitude
-                                eqMessage.depth = data.depth ?? -1
-                                eqMessage.depthText = '深度: ' + formatLipoNumber(data.depth, 0) + 'km'
+                                eqMessage.depth = normalizeEarthquakeNumber(data.depth)
                                 eqMessage.originTime = data.originTime
                                 eqMessage.originTimeText = '時間: ' + eqMessage.originTime
-                                eqMessage.magnitude = data.magnitude ?? -1
-                                eqMessage.magnitudeText = '規模: ' + formatLipoNumber(data.magnitude, 1)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
                                 eqMessage.maxIntensity = formatShindo(data.maxIntensity, false)
                                 eqMessage.maxIntensityText = '最大震度: ' + eqMessage.maxIntensity
                                 break
@@ -808,13 +822,11 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震中: ' + data.No1.placeName
                                 eqMessage.lat = Number(data.No1.latitude)
                                 eqMessage.lng = Number(data.No1.longitude)
-                                eqMessage.depth = Number(data.No1.depth)
-                                eqMessage.depthText = '深度: ' + data.No1.depth + 'km'
+                                eqMessage.depth = parseEarthquakeNumber(data.No1.depth)
                                 eqMessage.originTime = data.No1.time
                                 eqMessage.originTimeText = '发震时间: ' + data.No1.time
-                                eqMessage.magnitude = Number(data.No1.magnitude)
-                                eqMessage.magnitudeText = '震级: ' + data.No1.magnitude
-                                eqMessage.maxIntensity = calcCsisLevel(eqMessage.magnitude, eqMessage.depth, 0)
+                                eqMessage.magnitude = parseEarthquakeNumber(data.No1.magnitude)
+                                estimateMaxIntensity = true
                                 eqMessage.maxIntensityText = '预估最大烈度: ' + eqMessage.maxIntensity
                                 break
                             case 'lipo':
@@ -829,13 +841,11 @@ export const useStatusStore = defineStore('statusStore', {
                                 eqMessage.hypocenterText = '震中: ' + data.epicenter
                                 eqMessage.lat = data.latitude
                                 eqMessage.lng = data.longitude
-                                eqMessage.depth = data.depth ?? -1
-                                eqMessage.depthText = '深度: ' + (data.depth == null ? '不明' : data.depth + 'km')
+                                eqMessage.depth = normalizeEarthquakeNumber(data.depth)
                                 eqMessage.originTime = data.originTime
                                 eqMessage.originTimeText = '发震时间: ' + data.originTime
-                                eqMessage.magnitude = data.magnitude ?? -1
-                                eqMessage.magnitudeText = '震级: ' + formatLipoNumber(data.magnitude, 1)
-                                eqMessage.maxIntensity = calcCsisLevel(eqMessage.magnitude, eqMessage.depth, 0)
+                                eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
+                                estimateMaxIntensity = true
                                 eqMessage.maxIntensityText = '预估最大烈度: ' + eqMessage.maxIntensity
                                 break
                         }
@@ -852,15 +862,21 @@ export const useStatusStore = defineStore('statusStore', {
                         eqMessage.hypocenterText = '위치: ' + data.epicenter
                         eqMessage.lat = data.latitude
                         eqMessage.lng = data.longitude
-                        eqMessage.depth = data.depth ?? 10
-                        eqMessage.depthText = '깊이: ' + (data.depth != null ? data.depth + 'km' : '불명')
+                        eqMessage.depth = normalizeEarthquakeNumber(data.depth)
                         eqMessage.originTime = data.originTime
                         eqMessage.originTimeText = '발생시각: ' + eqMessage.originTime
-                        eqMessage.magnitude = data.magnitude ?? -1
-                        eqMessage.magnitudeText = '규모: ' + formatLipoNumber(data.magnitude, 1, '불명')
+                        eqMessage.magnitude = normalizeEarthquakeNumber(data.magnitude)
                         eqMessage.maxIntensity = formatLipoNumber(data.maxIntensity, 0, '')
                         eqMessage.maxIntensityText = '최대진도: ' + eqMessage.maxIntensity
                         break
+                    }
+                }
+                Object.assign(eqMessage, getCalculationParameters(eqMessage), formatEarthquakeParameters(eqMessage, earthquakeParameterFormats[source]))
+                if(estimateMaxIntensity) {
+                    eqMessage.maxIntensity = calcCsisLevel(eqMessage.magnitude, eqMessage.calcDepth, 0, false)
+                    if(eqMessage.isEew) eqMessage.isWarn = Number(eqMessage.maxIntensity) >= (source === 'gqEew' ? 7.5 : 6.5)
+                    if(!eqMessage.isCanceled) {
+                        eqMessage.maxIntensityText = '预估最大烈度: ' + eqMessage.maxIntensity
                     }
                 }
                 eqMessage.className = setClassName(eqMessage.maxIntensity, eqMessage.useShindo, eqMessage.isCanceled)
@@ -940,8 +956,8 @@ export const useStatusStore = defineStore('statusStore', {
                             lat: Number(item.latitude),
                             lng: Number(item.longitude),
                             hypocenter: item.location,
-                            depth: isScalePrompt || item.Title === '遠地地震に関する情報' ? -1 : Number(item.depth.replace('km', '')),
-                            magnitude: isScalePrompt ? -1 : Number(item.magnitude) || 0,
+                            depth: isScalePrompt || item.Title === '遠地地震に関する情報' ? null : parseEarthquakeNumber(item.depth?.replace('km', '')),
+                            magnitude: isScalePrompt ? null : parseEarthquakeNumber(item.magnitude),
                             maxIntensity,
                             className: setClassName(maxIntensity, true),
                             url: `https://typhoon.yahoo.co.jp/weather/jp/earthquake/${id}.html`
@@ -963,8 +979,8 @@ export const useStatusStore = defineStore('statusStore', {
                             lat: data[i].latitude ?? null,
                             lng: data[i].longitude ?? null,
                             hypocenter,
-                            depth: data[i].depth ?? -1,
-                            magnitude: data[i].magnitude ?? -1,
+                            depth: normalizeEarthquakeNumber(data[i].depth),
+                            magnitude: normalizeEarthquakeNumber(data[i].magnitude),
                             maxIntensity,
                             className: setClassName(maxIntensity, true),
                             url: data[i].url
@@ -977,9 +993,10 @@ export const useStatusStore = defineStore('statusStore', {
                         const originTime = isLipo ? item.originTime : item.time
                         const reviewType = isLipo ? item.reviewType : item.type
                         const isReviewed = reviewType === 'reviewed'
-                        const depth = isLipo ? item.depth ?? -1 : Number(item.depth)
-                        const magnitude = isLipo ? item.magnitude ?? -1 : Number(item.magnitude)
-                        const maxIntensity = calcCsisLevel(magnitude, depth)
+                        const depth = isLipo ? normalizeEarthquakeNumber(item.depth) : parseEarthquakeNumber(item.depth)
+                        const magnitude = isLipo ? normalizeEarthquakeNumber(item.magnitude) : parseEarthquakeNumber(item.magnitude)
+                        const calculation = getCalculationParameters({ magnitude, depth })
+                        const maxIntensity = calcCsisLevel(magnitude, calculation.calcDepth, 0, false)
                         const intReportId = originTime.replace(/[^\d]/g, '')
                         list[i] = {
                             source: 'CENC',
@@ -1013,10 +1030,9 @@ export const useStatusStore = defineStore('statusStore', {
                             lat: item.latitude ?? null,
                             lng: item.longitude ?? null,
                             hypocenter: item.epicenter || '',
-                            depth: item.depth ?? null,
-                            magnitude: item.magnitude ?? null,
+                            depth: normalizeEarthquakeNumber(item.depth),
+                            magnitude: normalizeEarthquakeNumber(item.magnitude),
                             maxIntensity,
-                            maxIntensityText: '최대진도: ' + maxIntensity,
                             className: setClassName(maxIntensity, false),
                             url: item.url || '',
                         }
@@ -1024,6 +1040,7 @@ export const useStatusStore = defineStore('statusStore', {
                     }
                 }
             }
+            list.forEach(item => Object.assign(item, getCalculationParameters(item), formatHistoryTextFields(item)))
             if(source == 'cencEqlist') {
                 const cacheKey = api == 'lipo' ? 'lipo' : 'wolfx'
                 this.cencHistoryCache[cacheKey] = list

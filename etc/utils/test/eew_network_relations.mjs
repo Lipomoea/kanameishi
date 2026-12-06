@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import { L, mapViewBounds } from './fixtures/map_view_bounds.mjs'
+import { getCalculationParameters } from '../../../src/utils/EarthquakeParameters.js'
 
 dayjs.extend(utc)
 const read = name => readFileSync(new URL(`../../../${name}`, import.meta.url), 'utf8')
@@ -113,14 +114,18 @@ console.log('PASS actual map bounds retain hidden grids, substitute only related
 const stamp = Date.UTC(2026, 8, 19, 0, 0, 0)
 for(const [network, source, timeZone] of [['palertNet', 'cwaEew', 8], ['niedNet', 'jmaEew', 9]]) {
     const result = { hypocenter: { lat: 24, lng: 121, depth: 30 }, originStamp: stamp, qualityScore: -3 }
-    const message = { source, ...result.hypocenter, originTime: math.stampToTime(stamp, timeZone), timeZone }
-    const matches = change => matchesAssociatedEewHypocenter(network, result, { ...message, ...change })
+    const message = { source, ...result.hypocenter, ...getCalculationParameters(result.hypocenter), originTime: math.stampToTime(stamp, timeZone), timeZone }
+    const matches = change => {
+        const next = { ...message, ...change }
+        return matchesAssociatedEewHypocenter(network, result, { ...next, ...getCalculationParameters(next) })
+    }
     assert(matches({}))
     for(const change of [{ source: 'ceaEew' }, { isCanceled: true }, { isAssumption: true }, { lat: NaN },
-        { lng: Infinity }, { depth: undefined }, { originTime: '' }, { originTime: 'invalid' }]) {
+        { lng: Infinity }, { originTime: '' }, { originTime: 'invalid' }]) {
         assert.equal(matches(change), false, `${network}: ${JSON.stringify(change)}`)
     }
     assert(matches({ depth: 130 }))
+    assert(matches({ depth: null }))
     assert.equal(matches({ depth: 130.001 }), false)
     for(const sign of [-1, 1]) {
         assert(matches({ originTime: math.stampToTime(stamp + sign * 10000, timeZone) }))
