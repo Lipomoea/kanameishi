@@ -323,8 +323,8 @@
                     </div>
                 </div>
                 <div class="int-list" v-if="settingsStore.mainSettings.displayAreaIntensities">
-                    <div class="csis-list" v-show="csisList.length">
-                        <div class="row" v-for="(item, index) of csisList" :key="index">
+                    <div class="csis-list" v-show="displayIntensityLists.csisList.length">
+                        <div class="row" v-for="(item, index) of displayIntensityLists.csisList" :key="index">
                             <div class="name">{{ item.name }}</div>
                             <div class="int" :class="setClassName(item.intensity, false)">
                                 <div class="csis" :class="{
@@ -334,8 +334,8 @@
                             </div>
                         </div>
                     </div>
-                    <div class="shindo-list" v-show="shindoList.length">
-                        <div class="row" v-for="(item, index) of shindoList" :key="index">
+                    <div class="shindo-list" v-show="displayIntensityLists.shindoList.length">
+                        <div class="row" v-for="(item, index) of displayIntensityLists.shindoList" :key="index">
                             <div class="name">{{ item.name }}</div>
                             <div class="int" :class="setClassName(item.intensity, true)">
                                 <div class="shindo">{{ item.intensity }}</div>
@@ -411,6 +411,7 @@ import { calcPassedTime, setClassName, getShindoRank, classNameArray, pointDistT
 import { topojsonUrls } from '@/utils/Urls';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
 import { mergeJmaHistoryAreas } from '@/features/history/JmaEarthquakeDetail';
+import { selectIntensityDisplayLists } from '@/features/map/IntensityList';
 import { isTauri } from '@tauri-apps/api/core';
 import { storeToRefs } from 'pinia';
 import { simpleIcon } from '@/classes/StationClasses';
@@ -1195,15 +1196,15 @@ const loadMaps = async (retries = 0) => {
                 })
                 const newNewCsisList = []
                 for(let int = 12; int > 0; int--) {
-                    if(newNewCsisList.length >= 50) break
                     newCsisList[int]?.forEach(name => {
                         newNewCsisList.push({
                             name,
-                            intensity: int.toString()
+                            intensity: int.toString(),
+                            className: setClassName(int, false)
                         })
                     })
                 }
-                csisList.value = newNewCsisList.slice(0, 50)
+                csisList.value = newNewCsisList
             }, { deep: true, immediate: true }))
         }
         if(settingsStore.isDataSourceEnabled('jmaTsunami')) {
@@ -1704,16 +1705,17 @@ const shindoList = computed(() => {
     const newShindoList = []
     const order = ['7', '6+', '6-', '5+', '5-', '4', '3', '2', '1']
     for(let int of order) {
-        if(newShindoList.length >= 50) break
         shindoList[int]?.forEach(name => {
             newShindoList.push({
                 name: jmaWarnArea.value[name].name || name,
-                intensity: int
+                intensity: int,
+                className: setClassName(int, true)
             })
         })
     }
-    return newShindoList.slice(0, 50)
+    return newShindoList
 })
+const displayIntensityLists = computed(() => selectIntensityDisplayLists(csisList.value, shindoList.value, classNameArray))
 const jpEewInfoList = computed(()=>{
     const jpEewList = activeEewList.filter(event=>!(event.eqMessage.isCanceled || event.eqMessage.isAssumption))
     const jpEewInfoList = jpEewList.map(event=>{

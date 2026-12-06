@@ -233,7 +233,7 @@ test('history region colors and labels merge all events by code and recompute on
     historyList.push({ jmaDetail: markRaw(one) }, { jmaDetail: markRaw(two) }, { eqMessage: { source: 'history' } })
     assert.equal(jmaWarnArea.value['743'].intensity, '6強')
     assert.equal(jmaWarnArea.value['743'].className, shindoUtils.setClassName('6強', true))
-    assert.deepEqual(shindoList.value, [{ name: '熊本県天草・芦北', intensity: '6+' }])
+    assert.deepEqual(shindoList.value, [{ name: '熊本県天草・芦北', intensity: '6+', className: 'dark-red' }])
     historyList.splice(1, 1)
     assert.equal(jmaWarnArea.value['743'].intensity, '5弱')
     historyList.splice(0, 1)
