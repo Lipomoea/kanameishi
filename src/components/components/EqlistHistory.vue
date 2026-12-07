@@ -12,7 +12,7 @@
                     </div>
                 </div>
                 <div v-else class="intensity" :class="item.className">
-                    <div class="intensity-title">{{ item.intTitle || '预估最大烈度' }}</div>
+                    <div class="intensity-title">{{ item.intTitle || '预估烈度' }}</div>
                     <div class="csis" :class="{
                         'roman': settingsStore.mainSettings.useRomanCsis,
                         'scale-75': item.maxIntensity == '8',
