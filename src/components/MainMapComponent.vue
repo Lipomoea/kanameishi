@@ -325,7 +325,7 @@
                 <div class="int-list" v-if="settingsStore.mainSettings.displayAreaIntensities">
                     <div class="csis-list" v-show="displayIntensityLists.csisList.length">
                         <div class="row" v-for="(item, index) of displayIntensityLists.csisList" :key="index">
-                            <div class="name">{{ item.name }}</div>
+                            <ScrollingText class="name" :text="item.name" />
                             <div class="int" :class="setClassName(item.intensity, false)">
                                 <div class="csis" :class="{
                                     'roman': settingsStore.mainSettings.useRomanCsis,
@@ -336,7 +336,7 @@
                     </div>
                     <div class="shindo-list" v-show="displayIntensityLists.shindoList.length">
                         <div class="row" v-for="(item, index) of displayIntensityLists.shindoList" :key="index">
-                            <div class="name">{{ item.name }}</div>
+                            <ScrollingText class="name" :text="item.name" />
                             <div class="int" :class="setClassName(item.intensity, true)">
                                 <div class="shindo">{{ item.intensity }}</div>
                             </div>
@@ -2187,10 +2187,7 @@ onUnmounted(() => {
                         align-items: center;
                         .name{
                             color: #ffffff;
-                            width: 120px;
-                            white-space: nowrap;
-                            overflow: hidden;
-                            text-overflow: ellipsis;
+                            width: 100px;
                             line-height: 1em;
                         }
                         .int{
