@@ -86,6 +86,31 @@ const setup = () => {
     return { layer, map, transforms, frame, attach, controlPoints, assertAlignment }
 }
 
+test('zoom 2 canvas stays aligned across viewport heights and pans', () => {
+    for(const height of [700, 800, 900, 1000, 1400]) {
+        for(const panePosition of [[0, 0], [-80, 30]]) {
+            const s = setup()
+            s.map.getSize = () => L.point(1600, height)
+            s.map.panePosition = L.point(panePosition)
+            s.map.setLogicalView(L.latLng(38.1, 104.6), 2)
+            s.layer.performReset()
+            // Stations remain inside Mercator bounds even when the canvas top-left is outside.
+            const points = [[25, 121], [35, 137], [37, 128]].map(coords => {
+                const latLng = L.latLng(coords)
+                const pixel = s.map.project(latLng, 2).subtract(s.map.getPixelOrigin()).subtract(s.layer.topLeft)
+                return { pixel, latLng }
+            })
+            for(const [lat, lng, zoom] of [[38.1, 104.6, 3], [39, 105, 4]]) {
+                const target = { center: L.latLng(lat, lng), zoom }
+                s.layer.handleZoomStart()
+                s.layer.animateZoom(target)
+                s.assertAlignment(points, target)
+                s.map.setLogicalView(target.center, target.zoom)
+            }
+        }
+    }
+})
+
 test('consecutive zoom callbacks retain the drawn basis as map center and zoom advance', () => {
     const s = setup()
     s.layer.performReset()

@@ -16,7 +16,7 @@ export class CanvasLayer extends L.Layer {
         this.zoomAnimating = false
         this.topLeft = L.point(0, 0)
         this.renderZoom = null
-        this.renderTopLeftLatLng = null
+        this.renderTopLeftPoint = null
     }
 
     onAdd(map) {
@@ -44,7 +44,7 @@ export class CanvasLayer extends L.Layer {
         this.canvas = null
         this.context = null
         this.renderZoom = null
-        this.renderTopLeftLatLng = null
+        this.renderTopLeftPoint = null
         this.map = null
     }
 
@@ -109,9 +109,9 @@ export class CanvasLayer extends L.Layer {
     }
 
     animateZoom(event) {
-        if(!this.map || !this.canvas || !this.renderTopLeftLatLng) return
+        if(!this.map || !this.canvas || !this.renderTopLeftPoint) return
         const scale = this.map.getZoomScale(event.zoom, this.renderZoom)
-        const offset = this.map._latLngToNewLayerPoint(this.renderTopLeftLatLng, event.zoom, event.center)
+        const offset = this.renderTopLeftPoint.multiplyBy(scale).subtract(this.map._getNewPixelOrigin(event.center, event.zoom))
         L.DomUtil.setTransform(this.canvas, offset, scale)
     }
 
@@ -143,7 +143,8 @@ export class CanvasLayer extends L.Layer {
         this.context.clearRect(0, 0, size.x, size.y)
         // Keep transforms relative to the pixels actually drawn, even if map state advances first.
         this.renderZoom = this.map.getZoom()
-        this.renderTopLeftLatLng = this.map.layerPointToLatLng(this.topLeft)
+        // World pixels preserve corners outside the Mercator latitude limits at low zoom.
+        this.renderTopLeftPoint = this.topLeft.add(this.map.getPixelOrigin())
         return size
     }
 
