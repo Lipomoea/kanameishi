@@ -1387,7 +1387,7 @@ import { compareVersions } from '@/utils/Version';
 import Http from '@/classes/Http';
 import axios from 'axios';
 import { tremConfig, setTremConfig, selectTremStationSource } from '@/features/stations/TremConfig';
-import { h, ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { h, ref, computed, inject, onMounted, onBeforeUnmount } from 'vue'
 import { Key, QuestionFilled, Setting, TopRight } from '@element-plus/icons-vue';
 import { calcPassedTime, openUrl, playSound, formatTimeZone, systemTimeZone } from '@/utils/Utils';
 import { join, appDataDir } from "@tauri-apps/api/path";
@@ -1417,6 +1417,7 @@ const simplifyMarks = {
 const settingsStore = useSettingsStore()
 const accessStore = useAccessStore()
 const statusStore = useStatusStore()
+const getVisibleMapSize = inject('getVisibleMapSize')
 const tremApi = computed({
     get: () => selectTremStationSource(tremConfig.value.stationSources, settingsStore.mainSettings.displaySeisNet.tremApi)?.id ?? '',
     set: id => { settingsStore.mainSettings.displaySeisNet.tremApi = id }
@@ -1531,7 +1532,8 @@ const setCurrentViewAsDefault = ()=>{
                 showClose: false,
             }
         ).then(()=>{
-            const { lat, lng } = map.getCenter()
+            const size = getVisibleMapSize()
+            const { lat, lng } = map.containerPointToLatLng([size.x / 2, size.y / 2])
             const zoom = map.getZoom()
             setLat('viewLatLng')(lat)
             setLng('viewLatLng')(lng)

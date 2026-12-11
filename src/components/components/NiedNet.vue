@@ -57,6 +57,8 @@ const niedPeriodMaxShindo = inject('niedPeriodMaxShindo')
 const niedPeriodBarClass = inject('niedPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
 const setView = inject('setView')
+const getVisibleMapSize = inject('getVisibleMapSize')
+const isDrawerOpen = inject('isDrawerOpen')
 const activeEewList = inject('activeEewList')
 let periodMaxLevel = -1
 const handleVisibilityChange = () => {
@@ -455,7 +457,7 @@ const layoutInferredHypocenterLabels = () => {
     const placedBoxes = []
     const collisionGap = 4
     const edgePadding = 8
-    const mapSize = inferredHypocenterMap.getSize()
+    const mapSize = getVisibleMapSize()
     inferredHypocenterLabelLayers.forEach(labelLayer => {
         const labelElement = labelLayer.getElement()?.firstElementChild
         if(!labelElement) return
@@ -492,6 +494,7 @@ const layoutInferredHypocenterLabels = () => {
         placedBoxes.push(placement)
     })
 }
+watch(isDrawerOpen, layoutInferredHypocenterLabels, { flush: 'post' })
 const createInferredHypocenterLabelLayer = (result, latLng, labelInfo) => {
     const labelHtml = createInfLabelHtml(result, labelInfo)
     if(!labelHtml) return null

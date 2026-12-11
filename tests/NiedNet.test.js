@@ -25,6 +25,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         niedUpdateTime: ref('1970-01-01 09:00:00'), niedMaxShindo: ref('?'),
         niedPeriodMaxShindo: ref('?'), niedPeriodBarClass: ref('gray'), activeEewList: ref([]),
         setView() {}, handleTempEqlists() {},
+        isDrawerOpen: ref(false), getVisibleMapSize: () => ({ x: 1200, y: 800 }),
     }
     const mounted = [], unmounted = [], requests = [], dataRequests = [], created = [], updates = [], distances = []
     const timers = new Map()

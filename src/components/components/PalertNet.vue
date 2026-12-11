@@ -68,6 +68,8 @@ const palertPeriodMaxShindo = inject('palertPeriodMaxShindo')
 const palertPeriodBarClass = inject('palertPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
 const setView = inject('setView')
+const getVisibleMapSize = inject('getVisibleMapSize')
+const isDrawerOpen = inject('isDrawerOpen')
 const activeEewList = inject('activeEewList')
 let periodMaxLevel = -1
 let pendingRender = false
@@ -415,7 +417,7 @@ const createInfLabelHtml = (result, labelInfo) => {
 const layoutInferredHypocenterLabels = () => {
     if(!inferredHypocenterMap) return
     const placed = []
-    const size = inferredHypocenterMap.getSize()
+    const size = getVisibleMapSize()
     const labelOffset = inferredHypocenterLabelOffset
     for(const marker of inferredHypocenterLabelLayers) {
         const element = marker.getElement()?.firstElementChild
@@ -438,6 +440,7 @@ const layoutInferredHypocenterLabels = () => {
         placed.push(chosen)
     }
 }
+watch(isDrawerOpen, layoutInferredHypocenterLabels, { flush: 'post' })
 const fetchRealtimeData = async () => {
     if(stopped) return
     const generation = requestGeneration

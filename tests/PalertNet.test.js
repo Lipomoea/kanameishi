@@ -27,6 +27,7 @@ const setup = context => {
         palertUpdateTime: ref('1970-01-01 08:00:00'), palertMaxShindo: ref('?'),
         palertPeriodMaxShindo: ref('?'), palertPeriodBarClass: ref('gray'), activeEewList: ref([]),
         setView() {}, handleTempEqlists() {},
+        isDrawerOpen: ref(false), getVisibleMapSize: () => ({ x: 1200, y: 800 }),
         taiwanSeisNetLayers: { registerSource: () => () => {}, redrawStations() {} },
     }
     const mounted = [], unmounted = [], listRequests = [], dataRequests = [], created = [], updates = []

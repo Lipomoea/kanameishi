@@ -1496,12 +1496,19 @@ const collectViewFocusTargets = () => {
     }
     return { focusTargets, stableMode }
 }
+const getVisibleMapSize = () => {
+    const size = map.getSize()
+    return {
+        x: Math.max(0, size.x - (isDrawerOpen.value ? drawerWidth : 0)),
+        y: size.y,
+    }
+}
 const getVisibleMapBounds = () => {
     if(!isDrawerOpen.value) return map.getBounds()
-    const size = map.getSize()
+    const size = getVisibleMapSize()
     return L.latLngBounds(
         map.containerPointToLatLng([0, size.y]),
-        map.containerPointToLatLng([Math.max(0, size.x - drawerWidth), 0]),
+        map.containerPointToLatLng([size.x, 0]),
     )
 }
 const applyAutoView = (force = false) => {
@@ -1568,6 +1575,8 @@ const applyAutoView = (force = false) => {
 }
 const setView = (force = false) => requestMapUpdate({ focus: true, force })
 provide('setView', setView)
+provide('getVisibleMapSize', getVisibleMapSize)
+provide('isDrawerOpen', isDrawerOpen)
 const loadBaseMap = (topojson, pane, isBaseMap = true, style = {
         color: '#ccc',
         fillColor: '#393939',
@@ -2293,6 +2302,7 @@ onUnmounted(() => {
         .statusContainer {
             z-index: 10000;
             position: fixed;
+            inset: 0;
             width: 100%;
             height: 100%;
             display: flex;
