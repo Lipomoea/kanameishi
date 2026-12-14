@@ -1793,7 +1793,6 @@ export class FindHypocenter {
         const hypo2 = result2.hypocenter
         return compareFloat(Math.abs(hypo1.lat - hypo2.lat), this.parameters.clusterMergeThreshold.lat) <= 0 &&
             compareFloat(calcLngDiff(hypo1.lng, hypo2.lng), this.parameters.clusterMergeThreshold.lng) <= 0 &&
-            Math.abs(hypo1.depth - hypo2.depth) <= this.parameters.clusterMergeThreshold.depth &&
             Math.abs(result1.originStamp - result2.originStamp) <= this.parameters.clusterMergeThreshold.originStamp
     }
 
