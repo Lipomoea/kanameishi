@@ -165,6 +165,7 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
         L: { latLngBounds: () => ({ valid: false, isValid() { return this.valid }, extend(target) { if(target) this.valid = true } }) },
         tempEqlists: { value: '' }, historyList: [{}], activeEewList: [], activeEqlistList: { value: [] }, eqlistList: [],
         collectFilledAreaBounds: () => ({ isValid: () => false }), getLayerViewTarget: () => ({ lat: 35, lng: 140 }),
+        isInEqlistFocusRegion: () => true,
         eewBaseMapDefaultFill: '', getGridNetworkRelation: pane => pane === 'grid',
         statusStore: { isActive: {} }, settingsStore: { mainSettings: { defaultZoom: 6 } },
         isValidViewLatLng: { value: false }, isValidUserLatLng: { value: false }, defaultLatLng: [38.1, 104.6],

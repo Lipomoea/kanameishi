@@ -404,7 +404,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useAccessStore } from '@/stores/access';
 import { useTimeStore } from '@/stores/time';
 import { getGridNetworkRelation, shouldDisplayNetworkGrid, shouldIncludeEewSWaveBounds } from '@/features/eew/EewNetworkRelations';
-import { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds } from '@/features/map/MapViewBounds';
+import { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds, isInEqlistFocusRegion } from '@/features/map/MapViewBounds';
 import EqlistComponent from './EqlistComponent.vue';
 import SettingsComponent from './SettingsComponent.vue';
 import ScrollingText from './components/ScrollingText.vue';
@@ -1384,6 +1384,7 @@ const collectViewFocusTargets = () => {
     const focusTargets = []
     const alwaysFocusTsunami = settingsStore.mainSettings.alwaysFocusTsunami
     let stableMode = false
+    let hasOutsideEpicenter = false
     const addBounds = bounds => {
         if(bounds?.isValid()) focusTargets.push(bounds)
     }
@@ -1391,9 +1392,13 @@ const collectViewFocusTargets = () => {
         const target = getLayerViewTarget(layer)
         if(target) focusTargets.push(target)
     }
+    const addEpicenter = latLng => {
+        focusTargets.push(latLng)
+        if(!hasOutsideEpicenter && !isInEqlistFocusRegion(latLng)) hasOutsideEpicenter = true
+    }
     const addEqlists = events => {
         for(const event of events) {
-            if(event.isValidHypo && event.hypoLatLng.every(Number.isFinite)) focusTargets.push(event.hypoLatLng)
+            if(event.isValidHypo && event.hypoLatLng.every(Number.isFinite)) addEpicenter(L.latLng(event.hypoLatLng))
         }
     }
     const addActiveTsunamis = () => {
@@ -1424,7 +1429,11 @@ const collectViewFocusTargets = () => {
             if(historyList.length > 0) {
                 // 历史查看优先；没有有效目标时，由统一的默认视野处理。
                 map.eachLayer(layer => {
-                    if(layer.options.pane == 'historyMarkerPane' || layer.options.pane?.includes('intReportStationPane')) {
+                    if(layer.options.pane == 'historyMarkerPane') {
+                        const latLng = getLayerViewTarget(layer)
+                        if(latLng) addEpicenter(latLng)
+                    }
+                    else if(layer.options.pane?.includes('intReportStationPane')) {
                         addLayer(layer)
                     }
                 })
@@ -1465,12 +1474,7 @@ const collectViewFocusTargets = () => {
                     if(layer.options.pane != 'eqlistMarkerPane' || !layer.getLatLng) return
                     const latLng = getLayerViewTarget(layer)
                     if(!latLng) return
-                    const { lat, lng } = latLng
-                    if(
-                        lat >= 18 && lat <= 54 && lng >= 73 && lng <= 149
-                        ||
-                        lat >= 3 && lat <= 18 && lng >= 107 && lng <= 120
-                    ) {
+                    if(isInEqlistFocusRegion(latLng)) {
                         focusTargets.push(latLng)
                     }
                     else {
@@ -1478,7 +1482,10 @@ const collectViewFocusTargets = () => {
                     }
                 })
                 addBounds(collectFilledAreaBounds(eewBaseGroup, eewBaseMapDefaultFill))
-                if(focusTargets.length == 0) focusTargets.push(...outsideTargets)
+                if(focusTargets.length == 0 && outsideTargets.length > 0) {
+                    focusTargets.push(...outsideTargets)
+                    hasOutsideEpicenter = true
+                }
             }
             break
         }
@@ -1494,7 +1501,7 @@ const collectViewFocusTargets = () => {
             }
             break
     }
-    return { focusTargets, stableMode }
+    return { focusTargets, stableMode, maxZoom: hasOutsideEpicenter ? 6 : 8 }
 }
 const getVisibleMapSize = () => {
     const size = map.getSize()
@@ -1514,7 +1521,7 @@ const getVisibleMapBounds = () => {
 const applyAutoView = (force = false) => {
     if(!map || isDisposed) return
     if(document.visibilityState === 'visible') {
-        const { focusTargets, stableMode } = collectViewFocusTargets()
+        const { focusTargets, stableMode, maxZoom } = collectViewFocusTargets()
         const bounds = L.latLngBounds([])
         for(const target of focusTargets) bounds.extend(target)
         let targetCenter, targetZoom
@@ -1523,7 +1530,7 @@ const applyAutoView = (force = false) => {
             const target = map._getBoundsCenterZoom(bounds, {
                 paddingTopLeft: [50, 50],
                 paddingBottomRight: [50 + (isDrawerOpen.value ? drawerWidth : 0), 50],
-                maxZoom: 8
+                maxZoom,
             })
             targetCenter = target.center
             targetZoom = target.zoom

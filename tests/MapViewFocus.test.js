@@ -17,7 +17,7 @@ const L = evaluate(
     { Util: { isArray: Array.isArray } },
 )
 const boundsHelpers = evaluate(withoutImports(read('src/features/map/MapViewBounds.js')) +
-    '\nreturn { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds };', { L })
+    '\nreturn { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds, isInEqlistFocusRegion };', { L })
 const networkHelpers = evaluate(withoutImports(read('src/features/eew/EewNetworkRelations.js')) +
     '\nreturn { getGridNetworkRelation, shouldIncludeEewSWaveBounds };', {})
 const component = read('src/components/MainMapComponent.vue')
@@ -40,7 +40,7 @@ const grid = (pane = 'taiwanGridPane', hasGrid = true) => ({
 
 const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [], eews = [], layers = [],
     active = {}, messages = {}, filled = group(), jp = group(), cn = group(), alwaysFocusTsunami = false,
-    drawerOpen = false, currentZoom = 6 } = {}) => {
+    drawerOpen = false, currentZoom = 6, fitZoom = 8 } = {}) => {
     let fittedBounds, fitOptions, appliedView
     const mainSettings = { defaultZoom: 6, alwaysFocusTsunami }
     const map = {
@@ -49,7 +49,7 @@ const setup = ({ menu = 'eqlists', temporary = '', history = [], earthquakes = [
         _getBoundsCenterZoom(bounds, options) {
             fittedBounds = bounds
             fitOptions = options
-            return { center: bounds.getCenter(), zoom: 8 }
+            return { center: bounds.getCenter(), zoom: Math.min(fitZoom, options.maxZoom) }
         },
         getCenter: () => ({ lat: -80, lng: -170 }), getZoom: () => currentZoom,
         getBounds: () => L.latLngBounds([[0, 0], [80, 120]]),
@@ -105,6 +105,13 @@ test('temporary earthquake focus selects its source and colored regions only', (
         filled: group(intensity()) }))
 })
 
+test('temporary focus uses only valid epicenters from the selected source for the zoom cap', () => {
+    const earthquakes = [earthquake('jmaEqlist', [36, 137]), earthquake('usgsEqlist', [-30, -70]),
+        earthquake('jmaEqlist', [0, 0], false), earthquake('jmaEqlist', [NaN, 140])]
+    assert.equal(setup({ temporary: 'jmaEqlist', earthquakes }).fitOptions.maxZoom, 8)
+    assert.equal(setup({ temporary: 'usgsEqlist', earthquakes }).fitOptions.maxZoom, 6)
+})
+
 test('temporary tsunami focus isolates each source and uses the full coast only for clearance', () => {
     for(const [source, alwaysFocusTsunami] of ['jmaTsunami', 'nmefcTsunami'].flatMap(source =>
         [false, true].map(enabled => [source, enabled]))) {
@@ -132,6 +139,14 @@ test('history selection overrides pending temporary focus and includes stations 
     }), [[34, 135], [37, 138]])
 })
 
+test('only history epicenters can lower the history zoom cap, not stations or colored areas', () => {
+    const layers = [marker('historyMarkerPane', [36, 137]), marker('intReportStationPane-1', [47, 106])]
+    const state = setup({ history: [{}], layers, filled: group(area([[48, 105], [49, 106]], { fillColor: 'red' })) })
+    assert.equal(state.fitOptions.maxZoom, 8)
+    layers.push(marker('historyMarkerPane', [47, 106]))
+    assert.equal(state.updateView().fitOptions.maxZoom, 6)
+})
+
 test('history without usable geometry uses the default view despite other active events', () => {
     assertDefault(setup({
         alwaysFocusTsunami: true, history: [{}], temporary: 'jmaTsunami', active: { jmaTsunami: true }, jp: group(warning()),
@@ -150,6 +165,23 @@ test('active eqlists and both tsunamis share the view without inactive events or
     }), [[22, 118], [36, 137]])
 })
 
+test('tsunami and earthquake targets share the zoom cap of the selected epicenters', () => {
+    for(const menu of ['eqlists', 'main', 'settings']) {
+        const earthquakes = []
+        const options = { menu, earthquakes, alwaysFocusTsunami: true, active: { jmaTsunami: true }, jp: group(warning()) }
+        const state = setup(options)
+        assert.equal(state.fitOptions.maxZoom, 8)
+        earthquakes.push(earthquake('usgsEqlist', [47, 106]), earthquake('jmaEqlist', [36, 137]))
+        const mixed = state.updateView()
+        assertBounds(mixed, [[30, 106], [47, 137]])
+        assert.equal(mixed.fitOptions.maxZoom, 6)
+        assert.equal(mixed.appliedView.zoom, 6)
+        assert.equal(setup({ ...options, fitZoom: 4 }).appliedView.zoom, 4)
+        earthquakes.shift()
+        assert.equal(state.updateView().fitOptions.maxZoom, 8)
+    }
+})
+
 test('active events without usable geometry do not select inactive eqlists', () => {
     const layers = [marker('eqlistMarkerPane', [35, 135])]
     assertDefault(setup({ earthquakes: [earthquake('jmaEqlist', [0, 0], false)], layers }))
@@ -158,15 +190,33 @@ test('active events without usable geometry do not select inactive eqlists', () 
         filled: group(intensity()) }), [[30, 130], [32, 132]])
 })
 
-test('inactive eqlists preserve both inclusive regional boxes and exclude outside candidates', () => {
-    for(const coordinates of [[18, 73], [54, 149], [3, 107], [18, 120]]) {
+test('inactive eqlists prefer epicenters on the inclusive edges of all eight focus rectangles', () => {
+    for(const coordinates of [
+        [34, 73], [50, 97], [26, 78], [44, 100], [21, 97], [29, 132], [54, 111], [50, 136],
+        [30, 150], [46, 149], [3, 107], [18, 120], [23, 138], [29, 144], [23, 153], [25, 155],
+    ]) {
         assertBounds(setup({ layers: [marker('eqlistMarkerPane', coordinates),
-            marker('eqlistMarkerPane', [-40, -80])] }), [coordinates, coordinates])
+            marker('eqlistMarkerPane', [18, 73]), marker('eqlistMarkerPane', [54, 149]),
+            marker('eqlistMarkerPane', [24, 152.99])] }), [coordinates, coordinates])
     }
-    assertBounds(setup({ layers: [marker('eqlistMarkerPane', [-40, -80])], filled: group(intensity()) }),
-        [[34, 135], [35, 136]])
-    assertBounds(setup({ layers: [marker('eqlistMarkerPane', [-40, -80]),
-        marker('eqlistMarkerPane', [55, 150])] }), [[-40, -80], [55, 150]])
+})
+
+test('a marker in overlapping focus rectangles is selected only once', () => {
+    const result = setup({ layers: [marker('eqlistMarkerPane', [42, 124]),
+        marker('eqlistMarkerPane', [47.92, 106.92])] })
+    assert.equal(result.focusTargets.length, 1)
+    assert.equal(result.fitOptions.maxZoom, 8)
+    assertBounds(result, [[42, 124], [42, 124]])
+})
+
+test('inactive eqlists fall back to outside markers only without preferred markers or colored areas', () => {
+    const layers = [marker('eqlistMarkerPane', [-40, -80]), marker('eqlistMarkerPane', [55, 150])]
+    const colored = setup({ layers, filled: group(intensity()) })
+    assertBounds(colored, [[34, 135], [35, 136]])
+    assert.equal(colored.fitOptions.maxZoom, 8)
+    const fallback = setup({ layers })
+    assertBounds(fallback, [[-40, -80], [55, 150]])
+    assert.equal(fallback.fitOptions.maxZoom, 6)
     assertDefault(setup())
 })
 
@@ -184,6 +234,7 @@ test('EEW view includes inferred markers, hidden grids and eligible S waves acro
         })
         assertBounds(result, [[23, 121], [38, 142]])
         assert.equal(result.stableMode, true)
+        assert.equal(result.fitOptions.maxZoom, 8)
     }
 })
 
@@ -232,7 +283,7 @@ test('disabled tsunami focus excludes both coasts from every menu while keeping 
 test('disabled tsunami-only activity in eqlists uses the inactive earthquake regional rules', () => {
     for(const source of ['jmaTsunami', 'nmefcTsunami']) {
         const options = { active: { [source]: true }, jp: group(warning()), cn: group(warning()) }
-        for(const coordinates of [[18, 73], [54, 149], [3, 107], [18, 120]]) {
+        for(const coordinates of [[35, 135], [3, 107], [24, 154]]) {
             assertBounds(setup({ ...options, layers: [marker('eqlistMarkerPane', coordinates),
                 marker('eqlistMarkerPane', [-40, -80])] }), [coordinates, coordinates])
         }
