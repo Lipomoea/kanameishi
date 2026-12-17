@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+// Use fixed travel-time residuals so these tests exercise association independently of fitting.
+const source = name => readFileSync(new URL(`../src/classes/${name}.js`, import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export ', '')
+const { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile } = new Function('calcLngDiff', `
+    ${source('FindHypocenter')}
+    ${source('NiedHypocenterProfile')}
+    ${source('PalertHypocenterProfile')}
+    return { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile }
+`)((a, b) => Math.abs(a - b))
+
+function setup(profile, neighbors = []) {
+    const id = n => profile === niedHypocenterProfile ? n : String(n)
+    const pick = n => ({
+        stationId: id(n), pickId: `${id(n)}:10000`, triggerStamp: 10000, latLng: [37, 139],
+    })
+    const finder = new FindHypocenter([], {
+        [id(1197)]: neighbors.map(n => ({ stationId: id(n), distance: 10 })),
+    }, profile)
+    const addCluster = (n, P, S, count = 5) => {
+        const stations = Array.from({ length: count }, (_, i) => pick(i === 0 ? n : n * 100 + i))
+        stations.forEach(station => finder.addPickToStationIndex(station))
+        const cluster = finder.createCluster(stations)
+        if(P) {
+            cluster.result = P
+            cluster.matchResults = [P, S]
+        }
+        return cluster
+    }
+    finder.calcPickOriginOptions = (station, hypo) => {
+        const residual = hypo.errors[station.stationId] ?? hypo.errors.own
+        return { distance: 10, P: { originStamp: 1000 + residual }, S: { originStamp: 1000 - 20000 } }
+    }
+    const incoming = pick(1197)
+    const assign = () => {
+        finder.upsertPickCandidate(incoming, true)
+        return finder.pickClusterMap.get(incoming.pickId)
+    }
+    return { finder, pick, addCluster, assign }
+}
+
+const solution = (own, neighbors = {}) => ({
+    hypocenter: { lat: 37, lng: 139, depth: 10, errors: { own, ...neighbors } },
+    originStamp: 1000, score: 1, pickResults: [],
+})
+
+for(const [name, profile] of [['NIED', niedHypocenterProfile], ['P-Alert', palertHypocenterProfile]]) {
+    test(`${name} station 1197 cannot bridge Iwate and Niigata through the alternate solution`, () => {
+        const { addCluster, assign, finder } = setup(profile, [29])
+        addCluster(26, solution(5766), solution(2338))
+        const iwate = addCluster(29, solution(23915), solution(23915))
+        assert.equal(assign(), iwate)
+        assert.equal(finder.clusters.length, 2)
+    })
+
+    test(`${name} the same pick without an adjacent cluster can join through the alternate solution`, () => {
+        const { addCluster, assign } = setup(profile)
+        const niigata = addCluster(26, solution(5766), solution(2338))
+        addCluster(29, solution(23915), solution(23915))
+        assert.equal(assign(), niigata)
+    })
+
+    test(`${name} the Kumamoto alternate solution can absorb a three-station cluster`, () => {
+        const { addCluster, assign, finder } = setup(profile, [10])
+        addCluster(9, solution(5149), solution(1367))
+        addCluster(10, null, null, 3)
+        assert.equal(finder.getClusterStationCount(assign()), 9)
+        assert.equal(finder.clusters.length, 1)
+    })
+
+    test(`${name} count distinct stations in each neighbor before adding the incoming pick`, () => {
+        const { addCluster, assign, finder, pick } = setup(profile, [10, 11])
+        addCluster(9, solution(6000), solution(1000))
+        addCluster(10, null, null, 3)
+        const four = addCluster(11, null, null, 4)
+        finder.addPickToCluster({ ...pick(11), pickId: '11:9000', triggerStamp: 9000 }, four)
+        assert.equal(finder.getClusterStationCount(assign()), 13)
+        assert.equal(finder.clusters.length, 1)
+    })
+
+    test(`${name} one five-station neighbor blocks alternate matches even before its first fit`, () => {
+        const { addCluster, assign, finder } = setup(profile, [10, 11])
+        const other = addCluster(9, solution(6000), solution(1000))
+        addCluster(10, null, null, 4)
+        addCluster(11, null, null, 5)
+        assert.equal(finder.getClusterStationCount(assign()), 10)
+        assert.ok(finder.clusters.includes(other))
+        assert.equal(finder.clusters.length, 2)
+    })
+
+    test(`${name} a winning solution can still connect two clusters`, () => {
+        const { addCluster, assign, finder } = setup(profile, [29])
+        addCluster(26, solution(5000), solution(9000))
+        addCluster(29, solution(9000), solution(100))
+        assert.equal(assign().picks.length, 11)
+        assert.equal(finder.clusters.length, 1)
+    })
+
+    test(`${name} each branch must explain the entire neighborhood on its own`, () => {
+        const { finder, addCluster, assign, pick } = setup(profile, [1, 2])
+        finder.setTriggerStations([pick(1), pick(2)])
+        addCluster(26, solution(0, { 1: 0, 2: 9000 }), solution(0, { 1: 9000, 2: 0 }))
+        const consistent = addCluster(29, solution(9000), solution(1700))
+        assert.equal(assign(), consistent)
+    })
+
+    test(`${name} a failed branch can seed the next search but cannot attract picks`, () => {
+        const { finder, pick, assign } = setup(profile)
+        const cluster = finder.createCluster([1, 2, 3, 4, 5].map(pick))
+        const P = solution(9000), S = solution(1000)
+        const fit = branch => {
+            cluster.dirty = true
+            finder.findBestHypocenterWithEffectivePicks = () => ({ ...P, previousResults: { P, S: branch } })
+            finder.refreshClusterResults()
+        }
+        fit(S)
+        assert.equal(finder.findBestMatchingCluster(pick(1197)), cluster)
+        fit({ ...S, score: Infinity })
+        assert.equal(cluster.previousResults.S, S)
+        assert.notEqual(assign(), cluster)
+        assert.equal(finder.clusters.length, 2)
+    })
+}

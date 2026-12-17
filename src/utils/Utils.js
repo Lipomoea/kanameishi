@@ -643,15 +643,27 @@ export const getMmiFromKmaLevel = level =>
   level == -1 ? "?" : Math.min(Math.max(level - 2, 0), 11).toString();
 export const exactRound = (input, digit) => {
   if (!Number.isFinite(input) || !Number.isSafeInteger(digit)) return NaN;
-  const [coefficient, exponent = "0"] = String(input).split("e");
-  const shifted = Number(`${coefficient}e${Number(exponent) + digit}`);
-  // Overflow while shifting means the requested decimal places already exceed the input's precision.
-  if (!Number.isFinite(shifted)) return input;
-  const [rounded, roundedExponent = "0"] = String(Math.round(shifted)).split(
-    "e",
-  );
-  return Number(`${rounded}e${Number(roundedExponent) - digit}`);
+
+  if (digit >= 0 && digit <= 15) {
+    const scale = 10 ** digit;
+    const x = input * scale;
+    const n = Math.round(x);
+    // Fall back to decimal shifting if rounding error could cross a half-integer.
+    const margin = 2 * Number.EPSILON * Math.abs(x);
+    if (Math.abs(x - n) + margin < 0.5) return n / scale || 0;
+  }
+
+  const scaled = shiftDecimal(input, digit);
+  return Number.isFinite(scaled)
+    ? shiftDecimal(Math.round(scaled), -digit)
+    : input;
 };
+
+function shiftDecimal(value, places) {
+  const [mantissa, exponent = 0] = String(value).split("e");
+  return Number(`${mantissa}e${Number(exponent) + places}`);
+}
+
 export const compareFloat = (a, b, digit = 10) => {
   const left = exactRound(a, digit);
   const right = exactRound(b, digit);

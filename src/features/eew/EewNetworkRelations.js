@@ -1,4 +1,4 @@
-import { calcLngDiff, compareFloat, timeToStamp } from '@/utils/Utils'
+import { calcDistanceKm, exactRound, timeToStamp } from '@/utils/Utils'
 
 // Source-level relationships do not assign every station/grid to an individual EEW.
 export const eewNetworkRelations = [
@@ -54,7 +54,7 @@ export const isNetworkPeriodActive = (networkSource, isActive) => {
     return !!(isActive[networkSource] || relation && isActive[relation.eewSource])
 }
 
-const hypoInfEewMatchThreshold = { lat: 1, lng: 1, depth: 100, originStamp: 10000 }
+const hypoInfEewMatchThreshold = { maxDistanceKm: 100, depth: 100, velocityKmPerSec: 4, paddingMs: 5000 }
 const minDisplayedHypocenterQualityScore = -3
 
 export const matchesAssociatedEewHypocenter = (networkSource, result, eqMessage) => {
@@ -67,10 +67,12 @@ export const matchesAssociatedEewHypocenter = (networkSource, result, eqMessage)
     const eewOriginStamp = timeToStamp(eqMessage.originTime, eqMessage.timeZone)
     if(!Number.isFinite(eewOriginStamp) || eewOriginStamp <= 0) return false
     const hypocenter = result.hypocenter
-    return compareFloat(Math.abs(hypocenter.lat - eqMessage.lat), hypoInfEewMatchThreshold.lat) <= 0 &&
-        compareFloat(calcLngDiff(hypocenter.lng, eqMessage.lng), hypoInfEewMatchThreshold.lng) <= 0 &&
-        Math.abs((hypocenter.depth ?? 10) - eqMessage.calcDepth) <= hypoInfEewMatchThreshold.depth &&
-        Math.abs(result.originStamp - eewOriginStamp) <= hypoInfEewMatchThreshold.originStamp
+    const { maxDistanceKm, depth, velocityKmPerSec, paddingMs } = hypoInfEewMatchThreshold
+    const distanceKm = exactRound(calcDistanceKm([hypocenter.lat, hypocenter.lng], [eqMessage.lat, eqMessage.lng]), 10)
+    const maxOriginDiffMs = distanceKm / velocityKmPerSec * 1000 + paddingMs
+    return distanceKm <= maxDistanceKm &&
+        Math.abs((hypocenter.depth ?? 10) - eqMessage.calcDepth) <= depth &&
+        Math.abs(result.originStamp - eewOriginStamp) <= maxOriginDiffMs
 }
 
 export const shouldDisplayInferredHypocenter = (networkSource, result, activeEewList, alwaysDisplay = false) => {

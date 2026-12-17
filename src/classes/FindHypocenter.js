@@ -1,4 +1,4 @@
-import { calcDistanceKm, calcLngDiff, calcReachTime, compareFloat, exactRound } from '@/utils/Utils'
+import { calcDistanceKm, calcLngDiff, calcReachTime, exactRound } from '@/utils/Utils'
 
 const sortedInactiveStationsCacheKey = Symbol('sortedInactiveStations')
 const searchContextCacheKey = Symbol('searchContext')
@@ -81,10 +81,11 @@ export class FindHypocenter {
         this.picks.set(pickSnapshot.pickId, pickSnapshot)
         this.addPickToStationIndex(pickSnapshot)
 
-        const neighborClusterSet = new Set(this.findNeighborClusters(pickSnapshot))
-        const matchingCluster = this.findBestMatchingCluster(pickSnapshot)
-        if(matchingCluster) neighborClusterSet.add(matchingCluster)
-        const neighborClusters = [...neighborClusterSet]
+        const neighborClusters = this.findNeighborClusters(pickSnapshot)
+        // Check before adding this pick, even if a neighbor has yet to produce a valid solution.
+        const allowBranches = !neighborClusters.some(cluster => this.hasMinInferenceStations(cluster))
+        const matchingCluster = this.findBestMatchingCluster(pickSnapshot, allowBranches)
+        if(matchingCluster && !neighborClusters.includes(matchingCluster)) neighborClusters.push(matchingCluster)
         if(neighborClusters.length === 0) {
             const cluster = this.createCluster([pickSnapshot], null, true)
             if(!isActiveSource && Number.isFinite(this.frameStamp)) cluster.dormantSince = this.frameStamp
@@ -189,14 +190,19 @@ export class FindHypocenter {
         return Math.abs(pick1.triggerStamp - pick2.triggerStamp) <= maxTriggerDiff
     }
 
-    findBestMatchingCluster(pick) {
+    findBestMatchingCluster(pick, allowBranches = true) {
         if(!this.hasValidTriggerStamp(pick)) return null
-        let matches = this.clusters.map(cluster => {
-            const match = this.calcClusterPickMatch(pick, cluster)
-            return match ? { cluster, ...match } : null
-        }).filter(match =>
-            match && match.residual <= this.getClusterMatchResidualThreshold(match.cluster)
-        )
+        let matches = []
+        for(const cluster of this.clusters) {
+            const results = allowBranches && cluster.matchResults?.length ? cluster.matchResults : [cluster.result]
+            let threshold
+            for(const result of results) {
+                const match = this.calcClusterPickMatch(pick, cluster, result)
+                if(!match) continue
+                threshold ??= this.getClusterMatchResidualThreshold(cluster)
+                if(match.residual <= threshold) matches.push({ cluster, result, ...match })
+            }
+        }
         if(matches.length === 0) return null
         if(matches.length === 1) return matches[0].cluster
 
@@ -213,7 +219,8 @@ export class FindHypocenter {
         matches.forEach(match => {
             let residualSum = match.residual
             for(const station of neighbors) {
-                const residual = this.calcClusterPickMatch(station, match.cluster)?.residual
+                // Keep the same branch for the entire neighborhood.
+                const residual = this.calcClusterPickMatch(station, match.cluster, match.result)?.residual
                 residualSum += Number.isFinite(residual) ? residual : Infinity
             }
             match.meanResidual = residualSum / (neighbors.length + 1)
@@ -239,8 +246,7 @@ export class FindHypocenter {
             : this.parameters.defaultClusterMatchResidual
     }
 
-    calcClusterPickMatch(pick, cluster) {
-        const result = cluster.result
+    calcClusterPickMatch(pick, cluster, result = cluster.result) {
         if(!result?.hypocenter || !Number.isFinite(result.originStamp)) return null
         const optionCache = new Map()
         const options = this.calcPickOriginOptions(pick, result.hypocenter, optionCache)
@@ -259,6 +265,7 @@ export class FindHypocenter {
             picks: [],
             dirty: true,
             result: null,
+            matchResults: null,
             previousResults: {
                 P: null,
                 S: null
@@ -344,6 +351,7 @@ export class FindHypocenter {
             .reduce((best, source) => best ? this.selectMergeBaseCluster(best, source) : source, null)
         if(!source) return
         cluster.result = source.result
+        cluster.matchResults = source.matchResults
         cluster.initialHypocenter = source.result.hypocenter
         cluster.previousResults = source.previousResults
     }
@@ -430,8 +438,9 @@ export class FindHypocenter {
             // Keep dirty state and the last solution while asleep; association and indexes still update.
             if(cluster.dormantSince !== null || !cluster.dirty) return
             // this.logClusterTriggerStamps(cluster)
-            if(this.getClusterStationCount(cluster) < this.parameters.minInferenceStationCount) {
+            if(!this.hasMinInferenceStations(cluster)) {
                 cluster.result = this.createClusterResult(cluster, this.createHypocenterResult(null, this.createInvalidLikelihood(null)))
+                cluster.matchResults = null
                 cluster.previousResults = { P: null, S: null }
                 this.resetClusterStableState(cluster)
                 cluster.dirty = false
@@ -442,6 +451,9 @@ export class FindHypocenter {
             const result = this.findBestHypocenterWithEffectivePicks(cluster.picks, initialHypocenter, previousWaveMaps, cluster.previousResults)
             // this.logNewScenarioPicks(result, previousWaveMaps)
             // this.logNextPreviousResults(result.previousResults)
+            // Association uses only this fit. Search may still inherit an older valid branch.
+            cluster.matchResults = Object.values(result.previousResults ?? {}).filter(branch =>
+                branch?.hypocenter && Number.isFinite(branch.originStamp) && Number.isFinite(branch.score))
             cluster.previousResults = this.mergeValidPreviousResults(cluster.previousResults, result.previousResults)
             this.refreshClusterHypocenterState(cluster, result)
             cluster.result = this.createClusterResult(cluster, this.createPublicHypocenterResult(result))
@@ -712,6 +724,18 @@ export class FindHypocenter {
             duplicatePickIds
         )
         return result
+    }
+
+    hasMinInferenceStations(cluster) {
+        const { minInferenceStationCount } = this.parameters
+        if(cluster.picks.length < minInferenceStationCount) return false
+        // Stop at the threshold instead of recounting large clusters for every new pick.
+        const stations = new Set()
+        for(const pick of cluster.picks) {
+            stations.add(pick.stationId)
+            if(stations.size >= minInferenceStationCount) return true
+        }
+        return false
     }
 
     getClusterStationCount(cluster) {
@@ -1791,9 +1815,11 @@ export class FindHypocenter {
         if(!Number.isFinite(result1.originStamp) || !Number.isFinite(result2.originStamp)) return false
         const hypo1 = result1.hypocenter
         const hypo2 = result2.hypocenter
-        return compareFloat(Math.abs(hypo1.lat - hypo2.lat), this.parameters.clusterMergeThreshold.lat) <= 0 &&
-            compareFloat(calcLngDiff(hypo1.lng, hypo2.lng), this.parameters.clusterMergeThreshold.lng) <= 0 &&
-            Math.abs(result1.originStamp - result2.originStamp) <= this.parameters.clusterMergeThreshold.originStamp
+        const { maxDistanceKm, velocityKmPerSec, paddingMs } = this.parameters.clusterMergeThreshold
+        // Round away spherical distance noise at both inclusive boundaries.
+        const distanceKm = exactRound(calcDistanceKm([hypo1.lat, hypo1.lng], [hypo2.lat, hypo2.lng]), 10)
+        const maxOriginDiffMs = distanceKm / velocityKmPerSec * 1000 + paddingMs
+        return distanceKm <= maxDistanceKm && Math.abs(result1.originStamp - result2.originStamp) <= maxOriginDiffMs
     }
 
     selectClosestOption(

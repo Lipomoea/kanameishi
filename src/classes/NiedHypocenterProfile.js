@@ -19,9 +19,9 @@ export const niedHypocenterProfile = {
         maxDepth: 700,
         initialLatLngDigits: 1,
         clusterMergeThreshold: {
-            lat: 1.5,
-            lng: 1.5,
-            originStamp: 30000
+            maxDistanceKm: 150,
+            velocityKmPerSec: 4,
+            paddingMs: 5000
         },
         minInferenceStationCount: 5,
         penaltyFullWeightStationCount: 0,
