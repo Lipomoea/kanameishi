@@ -110,6 +110,9 @@ watch(() => menuId.value == 'eqlists', active => {
       overflow: auto;
       .wrap {
         padding-right: calc(100% - 390px);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
       }
     }
   }
