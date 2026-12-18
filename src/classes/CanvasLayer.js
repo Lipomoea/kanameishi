@@ -1,4 +1,5 @@
 import L from 'leaflet'
+import { isMapZooming } from '@/features/map/MapZoomController'
 
 export class CanvasLayer extends L.Layer {
     constructor(options = {}) {
@@ -13,7 +14,6 @@ export class CanvasLayer extends L.Layer {
         this.context = null
         this.pendingRedrawFrame = null
         this.resetFrame = null
-        this.zoomAnimating = false
         this.topLeft = L.point(0, 0)
         this.renderZoom = null
         this.renderTopLeftPoint = null
@@ -22,18 +22,16 @@ export class CanvasLayer extends L.Layer {
     onAdd(map) {
         this.map = map
         this.createCanvas()
-        map.on('zoomstart', this.handleZoomStart, this)
-        map.on('zoomend', this.handleZoomEnd, this)
-        map.on('moveend resize', this.reset, this)
+        map.on('zoom', this.handlePinch, this)
+        map.on('zoomend moveend resize', this.reset, this)
         map.on('viewreset', this.handleViewReset, this)
         map.on('zoomanim', this.animateZoom, this)
         this.reset()
     }
 
     onRemove() {
-        if(this.map) this.map.off('zoomstart', this.handleZoomStart, this)
-        if(this.map) this.map.off('zoomend', this.handleZoomEnd, this)
-        if(this.map) this.map.off('moveend resize', this.reset, this)
+        if(this.map) this.map.off('zoom', this.handlePinch, this)
+        if(this.map) this.map.off('zoomend moveend resize', this.reset, this)
         if(this.map) this.map.off('viewreset', this.handleViewReset, this)
         if(this.map) this.map.off('zoomanim', this.animateZoom, this)
         if(this.resetFrame) cancelAnimationFrame(this.resetFrame)
@@ -94,13 +92,12 @@ export class CanvasLayer extends L.Layer {
         this.redraw(true)
     }
 
-    handleZoomStart() {
-        this.zoomAnimating = true
+    get zoomAnimating() {
+        return isMapZooming(this.map)
     }
 
-    handleZoomEnd() {
-        this.zoomAnimating = false
-        this.reset()
+    handlePinch(event) {
+        if(event.pinch) this.animateZoom({ center: this.map.getCenter(), zoom: this.map.getZoom() })
     }
 
     updateCanvasPosition() {

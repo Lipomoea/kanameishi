@@ -15,6 +15,7 @@ import { intReportStation, JmaReportStation } from './StationClasses';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
 import { useStatusStore, earthquakeParameterFormats } from '@/stores/status';
 import { markRaw } from 'vue';
+import { requestMapDraw, cancelMapDraw } from '@/features/map/MapZoomController';
 
 const iconRadius = 20
 
@@ -83,6 +84,9 @@ export class EewEvent {
             lastSecondsCount: settingsStore.mainSettings.countdownStart + 1
         }
         this.hypoMarker = null
+        this.markerDrawKey = Symbol()
+        this.waveDrawKey = Symbol()
+        this.waveUpdated = false
         this.maxRadius1 = 2000
         this.maxRadius2 = 10000
         this.maxWaveRadius = 2000
@@ -91,12 +95,14 @@ export class EewEvent {
         this.setView = setView
     }
     removeMark(){
+        cancelMapDraw(this.map, this.markerDrawKey)
         if(this.hypoMarker && this.map.hasLayer(this.hypoMarker)) this.map.removeLayer(this.hypoMarker)
         this.hypoMarker = null
     }
     setMark(){
-        this.removeMark()
-        if(this.hypoLatLng) {
+        if(!this.hypoLatLng) return this.removeMark()
+        requestMapDraw(this.map, this.markerDrawKey, () => {
+            this.removeMark()
             if(this.eqMessage.isCanceled){
                 this.hypoMarker = markRaw(L.marker(this.hypoLatLng, { icon: this.eqMessage.isAssumption?cancelCircleIcon:cancelCrossIcon, pane: 'eewMarkerPane' }))
             }
@@ -113,7 +119,7 @@ export class EewEvent {
                 ${this.eqMessage.maxIntensityText}
                 `, { permanent: false, direction: 'top', className: 'custom-tooltip' })
             this.hypoMarker.addTo(this.map)
-        }
+        })
     }
     clearReachBar() {
         if(this.reachBarMarker && this.map.hasLayer(this.reachBarMarker)) this.map.removeLayer(this.reachBarMarker)
@@ -201,10 +207,19 @@ export class EewEvent {
         const passedTime = calcPassedTime(this.eqMessage.originTime, this.eqMessage.timeZone) / 1000
         this.handleCountdown(passedTime)
         if(this.hypoLatLng && !this.eqMessage.isAssumption){
-            this.switchDrawWaves(passedTime, updated)
+            // A timer tick must not undo a pending rebuild required by a new report.
+            this.waveUpdated ||= updated
+            requestMapDraw(this.map, this.waveDrawKey, deferred => {
+                const time = deferred ? calcPassedTime(this.eqMessage.originTime, this.eqMessage.timeZone) / 1000 : passedTime
+                this.switchDrawWaves(time, this.waveUpdated)
+                this.waveUpdated = false
+            })
         }
         else{
+            cancelMapDraw(this.map, this.waveDrawKey)
+            this.waveUpdated = false
             this.clearWaves()
+            this.clearReachBar()
         }
         clearTimeout(this.drawWavesTimer)
         const end = performance.now()
@@ -378,6 +393,8 @@ export class EewEvent {
     }
     renderStop(){
         clearTimeout(this.drawWavesTimer)
+        cancelMapDraw(this.map, this.waveDrawKey)
+        this.waveUpdated = false
         this.removeMark()
         this.clearWaves()
         this.clearReachBar()
@@ -601,6 +618,7 @@ export class EqlistEvent {
         this.isLatest = false
         this.showMenu = false
         this.hypoMarker = null
+        this.markerDrawKey = Symbol()
         this.handleTempEqlists = handleTempEqlists
         this.setView = setView
     }
@@ -625,8 +643,9 @@ export class EqlistEvent {
         }
     }
     setMark(){
-        this.removeMark()
-        if(this.isValidHypo){
+        if(!this.isValidHypo) return this.removeMark()
+        requestMapDraw(this.map, this.markerDrawKey, () => {
+            this.removeMark()
             this.hypoMarker = markRaw(L.marker(this.hypoLatLng, { icon: this.eqMessage.isCanceled ? cancelCrossIcon : eqlistCrossIcon, pane: 'eqlistMarkerPane' }))
             this.hypoMarker.bindTooltip(`
                 <strong>${this.eqMessage.titleText}</strong><br>
@@ -636,10 +655,11 @@ export class EqlistEvent {
                 ${formatMagnitude(this.eqMessage.magnitude, 'M', earthquakeParameterFormats[this.eqMessage.source]?.unknownText)}<br>
                 ${this.eqMessage.maxIntensityText}
                 `, { permanent: false, direction: 'top', className: 'custom-tooltip' })
-            this.hypoMarker.addTo(this.map)    
-        }
+            this.hypoMarker.addTo(this.map)
+        })
     }
     removeMark(){
+        cancelMapDraw(this.map, this.markerDrawKey)
         if(this.hypoMarker && this.map.hasLayer(this.hypoMarker)) this.map.removeLayer(this.hypoMarker)
         this.hypoMarker = null
     }
@@ -723,11 +743,13 @@ export class HistoryEvent extends EqlistEvent {
         if(!statusStore) statusStore = useStatusStore()
         this.historyList = historyList
         this.jmaDetail = null
+        this.stationDrawKey = Symbol()
         this.renderAllStations = this.renderAllStations.bind(this)
     }
     setMark(){
-        this.removeMark()
-        if(this.isValidHypo){
+        if(!this.isValidHypo) return this.removeMark()
+        requestMapDraw(this.map, this.markerDrawKey, () => {
+            this.removeMark()
             this.hypoMarker = markRaw(L.marker(this.hypoLatLng, { icon: this.eqMessage.isCanceled ? cancelCrossIcon : eqlistCrossIcon, pane: 'historyMarkerPane' }))
             this.hypoMarker.bindTooltip(`
                 <strong>${this.eqMessage.titleText}</strong><br>
@@ -737,8 +759,8 @@ export class HistoryEvent extends EqlistEvent {
                 ${formatMagnitude(this.eqMessage.magnitude, 'M', earthquakeParameterFormats[this.eqMessage.historySource?.toLowerCase() + 'Eqlist']?.unknownText)}<br>
                 ${this.eqMessage.maxIntensityText}
                 `, { permanent: false, direction: 'top', className: 'custom-tooltip' })
-            this.hypoMarker.addTo(this.map)    
-        }
+            this.hypoMarker.addTo(this.map)
+        })
     }
     update(eqMessage){
         Object.assign(this.eqMessage, eqMessage)
@@ -774,16 +796,19 @@ export class HistoryEvent extends EqlistEvent {
         this.createStations(located, item => new JmaReportStation(this.map, item.code, item.location, item))
     }
     createStations(data, createStation = item => new intReportStation(this.map, item.stID, [item.stla, item.stlo], item)) {
-        this.terminateStations()
-        this.stations = markRaw([])
-        data.forEach(item => {
-            const station = markRaw(createStation(item))
-            this.stations.push(station)
+        requestMapDraw(this.map, this.stationDrawKey, () => {
+            this.terminateStations()
+            this.stations = markRaw([])
+            data.forEach(item => {
+                const station = markRaw(createStation(item))
+                this.stations.push(station)
+            })
+            this.map.on('zoomend', this.renderAllStations)
         })
-        this.map.on('zoomend', this.renderAllStations)
         this.setView()
     }
     terminateStations() {
+        cancelMapDraw(this.map, this.stationDrawKey)
         this.map.off('zoomend', this.renderAllStations)
         this.stations?.forEach(station => station.terminate())
         this.stations = null

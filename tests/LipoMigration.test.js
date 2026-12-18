@@ -1321,9 +1321,10 @@ test('history map display supports JMA without a hypocenter and keeps equal IDs 
     }
     const historySource = read('src/classes/EewEqlistClasses.js').split('export class HistoryEvent ')[1]
     const HistoryEvent = new Function('EqlistEvent', 'statusStore', 'L', 'markRaw', 'formatTimeZone', 'formatMagnitude', 'earthquakeParameterFormats',
+        'requestMapDraw', 'cancelMapDraw',
         'const cancelCrossIcon = {}, eqlistCrossIcon = {}; return class HistoryEvent ' + historySource)(
         EqlistEvent, statusStore, L, markRaw, zone => `UTC+${zone}`, earthquakeParameters.formatMagnitude,
-        { kmaEqlist: { unknownText: '불명' } })
+        { kmaEqlist: { unknownText: '불명' } }, (map, key, draw) => draw(false), () => {})
     const component = read('src/components/components/EqlistHistory.vue')
     const helpers = component.slice(component.indexOf('const hasHypocenter'), component.indexOf('const maxHistoryNumber'))
     const display = component.slice(component.indexOf('const displayIds'), component.indexOf('const createMockEew'))
@@ -1662,8 +1663,8 @@ test('CENC raw Excel rows render station coordinates, intensity and optional val
         return { 1.5: '2', 0: '0' }[value]
     })
     const historySource = read('src/classes/EewEqlistClasses.js').split('export class HistoryEvent ')[1]
-    const HistoryEvent = new Function('EqlistEvent', 'intReportStation', 'markRaw',
-        'return class HistoryEvent ' + historySource)(class {}, intReportStation, markRaw)
+    const HistoryEvent = new Function('EqlistEvent', 'intReportStation', 'markRaw', 'requestMapDraw', 'cancelMapDraw',
+        'return class HistoryEvent ' + historySource)(class {}, intReportStation, markRaw, (map, key, draw) => draw(false), () => {})
     const history = Object.assign(Object.create(HistoryEvent.prototype), {
         map, eqMessage: { intReportId: '20261104010203' }, setView() {},
     })

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { isMapZooming } from '../src/features/map/MapZoomController.js'
+import { createZoomMap } from './fixtures/MapZoom.js'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const withoutImports = source => source.replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '')
@@ -30,6 +32,7 @@ const setup = () => {
     let id = 0
     const frames = new Map(), transforms = []
     const CanvasLayer = evaluate(withoutImports(read('src/classes/CanvasLayer.js')) + '\nreturn CanvasLayer;', {
+        isMapZooming,
         L: {
             ...L, Layer: class {},
             DomUtil: {
@@ -41,7 +44,7 @@ const setup = () => {
         cancelAnimationFrame: id => frames.delete(id),
         window: { devicePixelRatio: 1 },
     })
-    const map = {
+    const map = Object.assign(createZoomMap(), {
         ...mapMethods,
         options: { crs: L.EPSG3857 },
         _zoom: 6,
@@ -50,19 +53,20 @@ const setup = () => {
         getZoom() { return this._zoom },
         getPixelOrigin() { return this.pixelOrigin },
         _getMapPanePos() { return this.panePosition },
-        off() {},
+        getCenter() { return this.center },
         setLogicalView(center, zoom) {
+            this.center = center
             this._zoom = zoom
             this.pixelOrigin = this._getNewPixelOrigin(center, zoom)
         },
-    }
+    })
     map.setLogicalView(L.latLng(35, 137), 6)
     const layer = new CanvasLayer()
-    const attach = () => {
-        layer.map = map
+    layer.createCanvas = () => {
         layer.canvas = { style: {}, clientWidth: 1200, remove() {} }
         layer.context = { setTransform() {}, clearRect() {} }
     }
+    const attach = () => layer.onAdd(map)
     attach()
     const frame = () => {
         const callbacks = [...frames.values()]
@@ -102,7 +106,7 @@ test('zoom 2 canvas stays aligned across viewport heights and pans', () => {
             })
             for(const [lat, lng, zoom] of [[38.1, 104.6, 3], [39, 105, 4]]) {
                 const target = { center: L.latLng(lat, lng), zoom }
-                s.layer.handleZoomStart()
+                s.map.fire('zoomstart')
                 s.layer.animateZoom(target)
                 s.assertAlignment(points, target)
                 s.map.setLogicalView(target.center, target.zoom)
@@ -117,7 +121,7 @@ test('consecutive zoom callbacks retain the drawn basis as map center and zoom a
     const points = s.controlPoints()
     for(const [lat, lng, zoom] of [[35.2, 137.5, 7], [36, 138, 8], [34, 136, 5]]) {
         const target = { center: L.latLng(lat, lng), zoom }
-        s.layer.handleZoomStart()
+        s.map.fire('zoomstart')
         s.layer.animateZoom(target)
         s.assertAlignment(points, target)
         // Leaflet updates logical state after zoomanim, before the next queued callback.
@@ -130,10 +134,10 @@ test('completed redraws refresh the basis, including after a pan and a data-only
     const s = setup()
     s.layer.performReset()
     const first = { center: L.latLng(36, 138), zoom: 7 }
-    s.layer.handleZoomStart()
+    s.map.fire('zoomstart')
     s.layer.animateZoom(first)
     s.map.setLogicalView(first.center, first.zoom)
-    s.layer.handleZoomEnd()
+    s.map.fire('zoomend')
     s.frame()
 
     s.map.panePosition = L.point(-80, 30)
@@ -141,20 +145,41 @@ test('completed redraws refresh the basis, including after a pan and a data-only
     s.layer.redraw(true)
     let points = s.controlPoints()
     const second = { center: L.latLng(34, 135), zoom: 8 }
-    s.layer.handleZoomStart()
+    s.map.fire('zoomstart')
     s.layer.animateZoom(second)
     s.assertAlignment(points, second)
     s.map.setLogicalView(second.center, second.zoom)
-    s.layer.handleZoomEnd()
+    s.map.fire('zoomend')
     s.frame()
 
     s.map.panePosition = L.point(-120, 50)
     s.layer.performReset()
     points = s.controlPoints()
     const third = { center: L.latLng(35, 136), zoom: 6 }
-    s.layer.handleZoomStart()
+    s.map.fire('zoomstart')
     s.layer.animateZoom(third)
     s.assertAlignment(points, third)
+})
+
+test('pinch transforms the last draw and viewreset repaints synchronously at the final zoom', () => {
+    const s = setup()
+    s.frame()
+    const points = s.controlPoints()
+    const target = { center: L.latLng(36, 138), zoom: 6.5 }
+    s.layer.redraw()
+    s.map.fire('zoomstart')
+    s.map.setLogicalView(target.center, target.zoom)
+    s.map.fire('zoom', { pinch: true })
+    s.assertAlignment(points, target)
+    s.frame()
+    assert.equal(s.layer.renderZoom, 6, 'an earlier RAF cannot paint at a fractional zoom')
+    s.layer.onRemove()
+    s.attach()
+    s.frame()
+    assert.equal(s.layer.renderZoom, null, 'a new canvas shares the active zoom')
+    s.map.setLogicalView(target.center, 7)
+    s.map.fire('zoomend').fire('moveend').fire('viewreset')
+    assert.equal(s.layer.renderZoom, 7)
 })
 
 test('an empty or reattached canvas waits for its first draw before transforming', () => {

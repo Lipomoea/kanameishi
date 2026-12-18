@@ -397,7 +397,7 @@ import L from 'leaflet';
 import 'leaflet.vectorgrid';
 import 'leaflet/dist/leaflet.css';
 import '@/assets/background.css';
-import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch, watchEffect, provide } from 'vue';
+import { ref, reactive, toRaw, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch, watchEffect, provide } from 'vue';
 import { HomeFilled, FullScreen, WarnTriangleFilled, InfoFilled, Setting } from '@element-plus/icons-vue';
 import { eewSources, eqlistSources, seisNetSources, getProviderLabel, tsunamiSources, useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
@@ -405,6 +405,7 @@ import { useAccessStore } from '@/stores/access';
 import { useTimeStore } from '@/stores/time';
 import { getGridNetworkRelation, shouldDisplayNetworkGrid, shouldIncludeEewSWaveBounds } from '@/features/eew/EewNetworkRelations';
 import { getLayerViewTarget, collectFilledAreaBounds, collectStrokedAreaBounds, isInEqlistFocusRegion } from '@/features/map/MapViewBounds';
+import { initMapZoom, destroyMapZoom, isMapZooming, requestMapDraw, cancelMapDraw } from '@/features/map/MapZoomController';
 import EqlistComponent from './EqlistComponent.vue';
 import SettingsComponent from './SettingsComponent.vue';
 import ScrollingText from './components/ScrollingText.vue';
@@ -718,6 +719,9 @@ onMounted(()=>{
         const pos = this._map.latLngToLayerPoint(this._latlng);
         this._setPosition(pos);
     }
+    initMapZoom(map, () => {
+        if(pendingMapUpdate) requestMapUpdate()
+    })
     statusStore.map = map
     eewBaseGroup = L.layerGroup().addTo(map)
     tsunamiBaseGroup = L.layerGroup().addTo(map)
@@ -805,18 +809,26 @@ onMounted(()=>{
         map.on('zoomend', ()=>{setMapHeight('100%');})
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
+    const userMarkerDrawKey = Symbol()
     watchEffect(()=>{
-        if(userMarker && map.hasLayer(userMarker)) map.removeLayer(userMarker)
-        if(isDisplayUser.value){
-            userMarker = L.circleMarker(userLatLng.value, {
+        nearestJmaLoc.value
+        if(!isDisplayUser.value) {
+            cancelMapDraw(map, userMarkerDrawKey)
+            userMarker?.remove()
+            userMarker = null
+            return
+        }
+        const latLng = [...userLatLng.value]
+        requestMapDraw(map, userMarkerDrawKey, () => {
+            userMarker?.remove()
+            userMarker = L.circleMarker(latLng, {
                 radius: 8,
                 fillOpacity: 0.5,
                 weight: 2,
                 pane: 'userPane',
                 interactive: false
             }).addTo(map)
-        }
-        nearestJmaLoc.value
+        })
     })
     watchEffect(() => {
         waveFillPane.style.display = settingsStore.mainSettings.fillSWave ? 'block' : 'none'
@@ -847,18 +859,22 @@ onMounted(()=>{
     labelLayer1 = L.layerGroup().addTo(map);
     labelLayer2 = L.layerGroup().addTo(map);
     loadMaps()
+    const terminatorDrawKey = Symbol()
     watch(()=>settingsStore.mainSettings.displayTerminator, newVal => {
-        if(terminatorLayer && map.hasLayer(terminatorLayer)) map.removeLayer(terminatorLayer)
-        if(terminatorFillLayer && map.hasLayer(terminatorFillLayer)) map.removeLayer(terminatorFillLayer)
+        cancelMapDraw(map, terminatorDrawKey)
+        terminatorLayer?.remove()
+        terminatorFillLayer?.remove()
+        terminatorLayer = terminatorFillLayer = null
         clearTimeout(terminatorUpdateTimer)
         clearInterval(terminatorInterval)
-        if(newVal) {
-            const update = () => {
-                const time = new Date(timeStore.getTimeStamp())
+        if(!newVal) return
+        const update = () => requestMapDraw(map, terminatorDrawKey, () => {
+            const time = new Date(timeStore.getTimeStamp())
+            if(terminatorLayer) {
                 terminatorLayer.setTime(time)
                 terminatorFillLayer.setLatLngs(terminatorLayer.getLatLngs())
+                return
             }
-            const time = new Date(timeStore.getTimeStamp())
             terminatorLayer = terminator({
                 color: 'black',
                 opacity: 0.5,
@@ -875,9 +891,10 @@ onMounted(()=>{
                 pane: 'terminatorFillPane',
                 interactive: false,
             }).addTo(map)
-            terminatorUpdateTimer = setTimeout(update, 6000);
-            terminatorInterval = setInterval(update, 30000);
-        }
+        })
+        update()
+        terminatorUpdateTimer = setTimeout(update, 6000);
+        terminatorInterval = setInterval(update, 30000);
     }, { immediate: true })
     watch([menuId, isDrawerOpen], () => requestMapUpdate({ focus: isAutoZoom.value }))
     watch(defaultMenuId, newVal => {
@@ -1307,11 +1324,14 @@ const flushMapUpdate = () => {
     mapUpdateScheduled = false
     if(!map || isDisposed || document.visibilityState !== 'visible') return
     const update = pendingMapUpdate
-    pendingMapUpdate = null
     if(!update) return
+    const needFocus = update.focus && isAutoZoom.value
+    const deferFocus = needFocus && isMapZooming(map)
+    if(!deferFocus) pendingMapUpdate = null
     // Update the viewport without shifting its contents; setView animates to the new target.
     map.invalidateSize({ pan: false })
-    if(update.focus && isAutoZoom.value) applyAutoView(update.force)
+    if(deferFocus) return
+    if(needFocus) applyAutoView(update.force)
 }
 const requestMapUpdate = ({ focus = false, force = false, fromPolling = false } = {}) => {
     if(!map || isDisposed) return
@@ -1754,6 +1774,9 @@ const eewInfoList = computed(()=>{
 })
 onBeforeUnmount(()=>{
     isDisposed = true
+    clearHistoryList()
+    if(statusStore.historyList === historyList) statusStore.historyList = null
+    destroyMapZoom(map)
     if(mapUpdateFrame !== null) cancelAnimationFrame(mapUpdateFrame)
     mapUpdateFrame = null
     mapUpdateScheduled = false
@@ -1780,7 +1803,7 @@ onBeforeUnmount(()=>{
 onUnmounted(() => {
     const mapToRemove = map
     mapToRemove?.remove()
-    if(statusStore.map === mapToRemove) statusStore.map = null
+    if(toRaw(statusStore.map) === mapToRemove) statusStore.map = null
     map = null
 })
 </script>

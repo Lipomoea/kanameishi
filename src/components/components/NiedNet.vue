@@ -19,6 +19,7 @@ import 'leaflet/dist/leaflet.css';
 import { abnormalNiedStations, NiedStation, simpleIcon } from '@/classes/StationClasses';
 import { NiedStationCanvasLayer } from '@/classes/StationCanvasLayer';
 import { NiedGridCanvasLayer } from '@/classes/GridCanvasLayer';
+import { requestMapDraw, cancelMapDraw, isMapZooming } from '@/features/map/MapZoomController';
 import { niedSitePub } from '@/utils/NiedSitePub';
 import { mergeNiedHypocenterUpdates } from '@/features/stations/NiedHypocenterUpdates';
 import { createHypocenterTriggerSnapshots } from '@/features/stations/HypocenterTriggerSnapshots';
@@ -168,6 +169,7 @@ const activityThresArr2 = [Infinity, 8, 11, 13, 14, 15, 16]
 const activityThresArr3 = [Infinity, 6, 9, 11, 12, 13, 14]
 const inferredHypocenterLabelOffset = 24
 let inferredHypocenterMap = null
+const inferredHypocenterDrawKey = Symbol()
 let inferredHypocenterLayers = null
 let inferredHypocenterLabelLayers = []
 let stationCanvasLayer = null
@@ -410,13 +412,23 @@ const renderInferredHypocenters = results => {
             inferredHypocenterMap.on('zoomend moveend', layoutInferredHypocenterLabels)
         }
     }
-    clearInferredHypocenters()
-    if(!isNiedHypoInfEnabled()) return
-    if(!inferredHypocenterMap || !Array.isArray(results)) return
+    if(!isNiedHypoInfEnabled() || !inferredHypocenterMap || !Array.isArray(results)) {
+        clearInferredHypocenters()
+        return
+    }
     const visibleResults = results
         .filter(result => result.hypocenter && Number.isFinite(result.score))
         .filter(shouldDisplayHypocenterResult)
-    statusStore.isActive.niedInfHypo = visibleResults.length > 0
+    if(visibleResults.length) {
+        statusStore.isActive.niedInfHypo = true
+        requestMapDraw(inferredHypocenterMap, inferredHypocenterDrawKey, () => drawInferredHypocenters(visibleResults))
+    }
+    else clearInferredHypocenters()
+    setView()
+}
+const drawInferredHypocenters = visibleResults => {
+    inferredHypocenterLayers.clearLayers()
+    inferredHypocenterLabelLayers = []
     visibleResults
         .forEach(result => {
             const { lat, lng, depth } = result.hypocenter
@@ -450,10 +462,9 @@ const renderInferredHypocenters = results => {
             }
         })
     layoutInferredHypocenterLabels()
-    setView()
 }
 const layoutInferredHypocenterLabels = () => {
-    if(!inferredHypocenterMap) return
+    if(!inferredHypocenterMap || isMapZooming(inferredHypocenterMap)) return
     const placedBoxes = []
     const collisionGap = 4
     const edgePadding = 8
@@ -582,6 +593,7 @@ const createInferredWaveLayer = (latLng, depth, passedTime, isPWave, color) => {
     }).addTo(inferredHypocenterLayers)
 }
 const clearInferredHypocenters = () => {
+    cancelMapDraw(inferredHypocenterMap, inferredHypocenterDrawKey)
     inferredHypocenterLayers?.clearLayers()
     inferredHypocenterLabelLayers = []
     statusStore.isActive.niedInfHypo = false
@@ -713,6 +725,7 @@ const scheduleTimelineSwitch = () => {
         station.recentLevel.length = 0
     })
     clearAbnormalList()
+    cancelMapDraw(inferredHypocenterMap, inferredHypocenterDrawKey)
     resetHypocenterWorker()
 }
 const commitFrame = frame => {

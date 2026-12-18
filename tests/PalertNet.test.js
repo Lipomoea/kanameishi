@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
+import * as mapZoom from '../src/features/map/MapZoomController.js'
+import { createInferenceLayers, createZoomMap } from './fixtures/MapZoom.js'
 
 const startStamp = 1700000000000
 const stationInfos = [{ station: 'first', lat: 23, lon: 121 }, { station: 'second', lat: 24, lon: 121 }]
@@ -14,7 +16,8 @@ const setup = context => {
         .replace(/^import[^\n]*\n/gm, '')
         .replaceAll('import.meta.url', 'componentUrl')
     const scope = effectScope()
-    const map = markRaw({ on() {}, off() {} })
+    const map = markRaw(createZoomMap())
+    const { L, markers } = createInferenceLayers()
     const status = reactive({ map: null, seisNetReplayDelay: 0, isActive: { palertNet: false } })
     const settings = reactive({
         advancedSettings: { fallbackSvgStationRender: true },
@@ -51,6 +54,7 @@ const setup = context => {
         terminate() { this.terminated = true }
     }
     const dependencies = {
+        ...mapZoom,
         reactive, computed, watch, StationFrameQueue,
         componentUrl: new URL('../src/components/components/PalertNet.vue', import.meta.url).href,
         onMounted: callback => mounted.push(callback),
@@ -65,7 +69,7 @@ const setup = context => {
             getRealtimeData: (type, recordTime) => new Promise(resolve => dataRequests.push({ type, recordTime, resolve })),
         },
         PalertStation: FakeStation, simpleIcon: ref(false),
-        L: { icon: options => options }, infHypoIconUrl: '',
+        L, infHypoIconUrl: '', shouldDisplayInferredHypocenter: () => true,
         document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
         calcDistanceKm: () => 10, calcBearingDeg: () => 0,
         getShindoFromLevel: String, getPalertLevelFromPgaPgv: () => 0, stampToTime: frameTime,
@@ -75,7 +79,7 @@ const setup = context => {
     }
     const state = scope.run(() => new Function(...Object.keys(dependencies), source + `
         return {
-            stations, stationList, fetchStationList, fetchRealtimeData,
+            stations, stationList, fetchStationList, fetchRealtimeData, renderInferredHypocenters,
             pending: () => pendingStationFrame,
         };
     `)(...Object.values(dependencies)))
@@ -89,7 +93,7 @@ const setup = context => {
     }
     context.after(stop)
     return {
-        ...state, map, status, settings, created, updates, provided, dataRequests, stop,
+        ...state, map, markers, status, settings, created, updates, provided, dataRequests, stop,
         receiveList: async (items = stationInfos, version = 'test-roster') => {
             listRequests[0].resolve({ version, staInfos: structuredClone(items) })
             await settle()
@@ -115,6 +119,28 @@ const setup = context => {
         },
     }
 }
+
+test('P-Alert draws inferred markers during pan and cancels pending replacements when disabled', async context => {
+    const app = setup(context)
+    app.status.map = app.map
+    app.settings.mainSettings.displaySeisNet.palertHypoInf = true
+    app.settings.effectivePalertHypoInfTextInfo = 0
+    await nextTick()
+    const render = lat => app.renderInferredHypocenters([{ score: 1, hypocenter: { lat, lng: 121 } }])
+    app.map.fire('movestart')
+    render(23)
+    app.map.fire('moveend').fire('zoomstart')
+    render(24)
+    assert.equal(app.status.isActive.palertInfHypo, true)
+    assert.deepEqual(app.markers, [[23, 121]])
+    app.settings.mainSettings.displaySeisNet.palertHypoInf = false
+    await nextTick()
+    assert.equal(app.status.isActive.palertInfHypo, false)
+    assert.deepEqual(app.markers, [])
+    app.map.fire('zoomend')
+    await Promise.resolve()
+    assert.deepEqual(app.markers, [])
+})
 
 for(const mapFirst of [true, false]) {
     test(`P-Alert applies only the latest complete PGA/PGV pair with ${mapFirst ? 'map' : 'list'} ready first`, async context => {

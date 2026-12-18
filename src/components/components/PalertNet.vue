@@ -13,6 +13,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { iconUrls } from '@/utils/Urls';
 import { calcDistanceKm, calcBearingDeg, calcWaveDistance, compareFloat, focusWindow, getPalertLevelFromPgaPgv, getShindoFromLevel, playSound, sendMyNotification, stampToTime } from '@/utils/Utils';
 import L from 'leaflet';
+import { requestMapDraw, cancelMapDraw, isMapZooming } from '@/features/map/MapZoomController';
 import 'leaflet/dist/leaflet.css';
 import { PalertStation, simpleIcon } from '@/classes/StationClasses';
 import { TaiwanGridCanvasLayer } from '@/classes/GridCanvasLayer';
@@ -31,6 +32,7 @@ let pendingHypocenterUpdate = null
 let adjStations4Hypo = {}
 let stationDistanceTable = null
 let inferredHypocenterMap = null
+const inferredHypocenterDrawKey = Symbol()
 let inferredHypocenterLayers = null
 let inferredHypocenterLabelLayers = []
 const infHypoIcon = L.icon({ iconUrl: infHypoIconUrl, iconSize: [40, 40], iconAnchor: [20, 20] })
@@ -292,6 +294,7 @@ const postPendingHypocenterUpdate = () => {
     postHypocenterUpdate(update)
 }
 const clearInferredHypocenters = () => {
+    cancelMapDraw(inferredHypocenterMap, inferredHypocenterDrawKey)
     inferredHypocenterLayers?.clearLayers()
     inferredHypocenterLabelLayers = []
     statusStore.isActive.palertInfHypo = false
@@ -312,11 +315,23 @@ const renderInferredHypocenters = results => {
             inferredHypocenterMap.on('zoomend moveend', layoutInferredHypocenterLabels)
         }
     }
-    clearInferredHypocenters()
-    if(!inferredHypocenterMap || !isHypocenterEnabled.value || !Array.isArray(results)) return
+    if(!inferredHypocenterMap || !isHypocenterEnabled.value || !Array.isArray(results)) {
+        clearInferredHypocenters()
+        return
+    }
     const visible = results
         .filter(result => result.hypocenter && Number.isFinite(result.score))
         .filter(shouldDisplayHypocenterResult)
+    if(visible.length) {
+        statusStore.isActive.palertInfHypo = true
+        requestMapDraw(inferredHypocenterMap, inferredHypocenterDrawKey, () => drawInferredHypocenters(visible))
+    }
+    else clearInferredHypocenters()
+    setView()
+}
+const drawInferredHypocenters = visible => {
+    inferredHypocenterLayers.clearLayers()
+    inferredHypocenterLabelLayers = []
     for(const result of visible) {
         const { lat, lng, depth } = result.hypocenter
         const latLng = [lat, lng]
@@ -339,8 +354,6 @@ const renderInferredHypocenters = results => {
         inferredHypocenterLabelLayers.push(marker)
     }
     layoutInferredHypocenterLabels()
-    statusStore.isActive.palertInfHypo = visible.length > 0
-    setView()
 }
 const createInferredWaveLayers = (latLng, result) => {
     const frameStamp = latestFrameStamp
@@ -415,7 +428,7 @@ const createInfLabelHtml = (result, labelInfo) => {
     `
 }
 const layoutInferredHypocenterLabels = () => {
-    if(!inferredHypocenterMap) return
+    if(!inferredHypocenterMap || isMapZooming(inferredHypocenterMap)) return
     const placed = []
     const size = getVisibleMapSize()
     const labelOffset = inferredHypocenterLabelOffset

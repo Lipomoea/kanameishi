@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { isMapZooming } from '@/features/map/MapZoomController';
 import 'leaflet/dist/leaflet.css';
 import { compareFloat, getCsisLevelFromCsis, getLevelFromInstShindo, getMmiFromKmaLevel, getShindoFromChar, getShindoFromInstShindo, getShindoFromLevel, intScale, shindoScale, formatShindo, getShindoRank } from '@/utils/Utils';
 import { useSettingsStore } from '@/stores/settings';
@@ -462,7 +463,7 @@ export class PalertStation {
         this.completedPick = null
     }
     render(){
-        if(this.useCanvasLayer) return
+        if(this.useCanvasLayer || isMapZooming(this.map)) return
         const oldMarkerType = this.markerType
         const oldColor = this.color
         const oldRadius = this.radius
@@ -602,7 +603,7 @@ export class TremStation {
         this.isActive = isActive
     }
     render(){
-        if(this.useCanvasLayer) return
+        if(this.useCanvasLayer || isMapZooming(this.map)) return
         const oldMarkerType = this.markerType
         const oldColor = this.color
         const oldRadius = this.radius
@@ -957,7 +958,7 @@ export class NiedStation {
         return levelActivity + ascendActivity
     }
     render(){
-        if(this.useCanvasLayer) return
+        if(this.useCanvasLayer || isMapZooming(this.map)) return
         const oldMarkerType = this.markerType
         const oldColor = this.color
         const oldRadius = this.radius
@@ -1107,7 +1108,7 @@ export class KmaStation {
         }
     }
     render(){
-        if(this.useCanvasLayer) return
+        if(this.useCanvasLayer || isMapZooming(this.map)) return
         const oldMarkerType = this.markerType
         const oldColor = this.color
         const oldRadius = this.radius

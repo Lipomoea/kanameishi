@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, watch } from 'vue'
 import { jmaDetail, shindoUtils, read, report, quake } from './fixtures/JmaEarthquakeDetail.js'
+import { cancelMapDraw, requestMapDraw } from '../src/features/map/MapZoomController.js'
+import { createZoomMap } from './fixtures/MapZoom.js'
 
 const { selectJmaIntensityReport, normalizeJmaIntensityEvent, JmaEarthquakeDetailCache } = jmaDetail
 
@@ -116,13 +118,14 @@ test('bulletins and absent events request immediately; failed or invalid request
 })
 
 const createHistoryEnvironment = () => {
-    const layers = new Set(), listeners = new Set(), views = []
+    const layers = new Set(), views = []
     const settings = reactive({ mainSettings: { displayHistoryStations: true } })
     let zoom = 8
-    const map = {
+    const map = Object.assign(createZoomMap(), {
         getZoom: () => zoom, hasLayer: layer => layers.has(layer), removeLayer: layer => layers.delete(layer),
-        on: (name, handler) => listeners.add(handler), off: (name, handler) => listeners.delete(handler),
-    }
+    })
+    const baseListeners = map.listenerCount('zoomend')
+    const stationListeners = () => map.listenerCount('zoomend') - baseListeners
     const L = { marker: (latLng, options) => ({
         latLng, options, bindTooltip(text) { this.tooltip = text }, addTo() { layers.add(this) }, setIcon(icon) { this.options.icon = icon },
     }) }
@@ -132,21 +135,24 @@ const createHistoryEnvironment = () => {
         L, markRaw, icons, shindoUtils.formatShindo, shindoUtils.getShindoRank)
     const source = read('src/classes/EewEqlistClasses.js').split('export class HistoryEvent ')[1]
     const HistoryEvent = new Function('EqlistEvent', 'statusStore', 'markRaw', 'jmaSeisIntLoc', 'JmaReportStation', 'getShindoRank', 'settingsStore',
+        'requestMapDraw', 'cancelMapDraw',
         'return class HistoryEvent ' + source)(class {
         constructor(map, eqMessage, unused, setView) { Object.assign(this, { map, eqMessage, setView }) }
         removeMark() {}
-    }, {}, markRaw, { '芦北町芦北': { location: [32.3, 130.5] } }, JmaReportStation, shindoUtils.getShindoRank, settings)
+    }, {}, markRaw, { '芦北町芦北': { location: [32.3, 130.5] } }, JmaReportStation, shindoUtils.getShindoRank, settings, requestMapDraw, cancelMapDraw)
     const history = reactive([])
     const create = id => {
         const event = reactive(new HistoryEvent(map, { jmaEventId: id, originTime: '2026-11-22 12:00:00', hypocenter: 'test' }, () => views.push(id), history))
         history.push(event)
         return event
     }
-    return { create, layers, listeners, views, history, settings, zoom: value => { zoom = value; for(const listener of listeners) listener() } }
+    return { create, layers, stationListeners, views, history, settings,
+        pinch: value => { map.fire('zoomstart'); zoom = value },
+        zoom: value => { zoom = value; map.fire('zoomend') } }
 }
 
 test('JMA stations follow CENC history lifecycle: zoom, stacked markers, replacement and event-local cleanup', () => {
-    const { create, layers, listeners, views, history, zoom } = createHistoryEnvironment()
+    const { create, layers, stationListeners, views, history, zoom } = createHistoryEnvironment()
     const first = create('a'), second = create('b')
     const detail = normalizeJmaIntensityEvent(quake('a'))
     detail.stations[0].name += '＊'
@@ -154,7 +160,7 @@ test('JMA stations follow CENC history lifecycle: zoom, stacked markers, replace
     first.setJmaDetail(detail)
     second.setJmaDetail(normalizeJmaIntensityEvent(quake('b')))
     assert.equal(layers.size, 2, 'Each event owns its marker even at the same station')
-    assert.equal(listeners.size, 2)
+    assert.equal(stationListeners(), 2)
     assert.equal(first.stations.length, 1, 'Missing coordinates do not prevent other stations from rendering')
     const marker = first.stations[0].marker
     assert.equal(marker.options.pane, 'intReportStationPane5')
@@ -173,12 +179,27 @@ test('JMA stations follow CENC history lifecycle: zoom, stacked markers, replace
     assert.equal(layers.size, 0)
     assert.equal(history.length, 1)
     first.deactivate()
-    assert.equal(listeners.size, 0)
+    assert.equal(stationListeners(), 0)
     assert.equal(history.length, 0)
 })
 
+test('history stations arriving during pinch use the final zoom and skip deactivated events', async () => {
+    const { create, layers, stationListeners, pinch, zoom } = createHistoryEnvironment()
+    const first = create('a'), second = create('b')
+    pinch(6.5)
+    first.setJmaDetail(normalizeJmaIntensityEvent(quake('a')))
+    second.setJmaDetail(normalizeJmaIntensityEvent(quake('b')))
+    second.deactivate()
+    assert.equal(layers.size, 0)
+    zoom(7)
+    await Promise.resolve()
+    assert.equal(layers.size, 1)
+    assert.equal(stationListeners(), 1)
+    assert.equal(first.stations[0].marker.options.icon, '7:5-')
+})
+
 test('history station setting immediately clears markers and restores JMA from detail without changing regions', async t => {
-    const { create, layers, listeners, history, settings } = createHistoryEnvironment()
+    const { create, layers, stationListeners, history, settings } = createHistoryEnvironment()
     const event = create('a'), requested = []
     let cencCleared = 0
     history.push({ eqMessage: { intReportId: 'cenc' }, terminateStations: () => cencCleared++ })
@@ -196,19 +217,19 @@ test('history station setting immediately clears markers and restores JMA from d
     const detail = normalizeJmaIntensityEvent(quake('a'))
     event.setJmaDetail(detail)
     assert.equal(layers.size, 0)
-    assert.equal(listeners.size, 0)
+    assert.equal(stationListeners(), 0)
     assert.equal(event.jmaDetail, detail, 'An arriving detail still supplies regional intensities')
     assert.equal(jmaDetail.mergeJmaHistoryAreas(history)['743'].intensity, '5弱')
 
     settings.mainSettings.displayHistoryStations = true
     await nextTick()
     assert.equal(layers.size, 1)
-    assert.equal(listeners.size, 1)
+    assert.equal(stationListeners(), 1)
     assert.deepEqual(requested, ['cenc'], 'Only CENC needs a detail request when re-enabling')
     settings.mainSettings.displayHistoryStations = false
     await nextTick()
     assert.equal(layers.size, 0)
-    assert.equal(listeners.size, 0)
+    assert.equal(stationListeners(), 0)
     assert.equal(cencCleared, 2)
     const updated = normalizeJmaIntensityEvent(quake('a'))
     updated.stations[0].intensity = '6強'

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
+import { computed, effectScope, nextTick, reactive, ref, toRaw, watch } from 'vue'
+import { initMapZoom, destroyMapZoom, isMapZooming, requestMapDraw } from '../src/features/map/MapZoomController.js'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 const component = read('src/components/MainMapComponent.vue')
@@ -145,36 +146,43 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
     }
     const group = () => ({ attached: true, addTo() { this.attached = true } })
     const eewBaseGroup = group(), tsunamiBaseGroup = group()
+    const activeEewList = []
+    const historyList = reactive([{ deactivate() { historyList.shift() } }])
+    const statusStore = reactive({ map, historyList, isActive: {} })
     const isAutoZoom = ref(true), menuId = { value: 'eqlists' }
     const document = { visibilityState: 'visible', removeEventListener() {} }
     const source = `let isDisposed = false, autoZoomTimer;
         let mainInterval, terminatorInterval, terminatorUpdateTimer,
             mapLoadMessageTimer, mapLoadRetryTimer, defaultMenuTimer, tempEqlistsTimer;
         ${section('const handleManual =', 'const handleMenu =')}
+        ${section('const clearHistoryList =', 'watch(() => settingsStore.mainSettings.displayHistoryStations,')}
         ${section('const handleVisibilityChange =', 'onMounted(')}
         ${section('let pendingMapUpdate =', "provide('setView'")}
+        ${section('    initMapZoom(map,', '    statusStore.map = map')}
         ${section('let autoZoomInterval', 'const jmaWarnArea =')}
         ${section('onBeforeUnmount(()=>{', '</script>')}
         return { setView, applyAutoView, requestMapUpdate, handleManual, handleHome, handleVisibilityChange }`
     const state = evaluate(source, {
+        initMapZoom, destroyMapZoom, isMapZooming,
         map, document, isAutoZoom, menuId, nextTick, watch, setTimeout, clearTimeout, setInterval, clearInterval,
         isDrawerOpen: ref(false), drawerWidth: 400,
         requestAnimationFrame: callback => { frames.set(++id, callback); return id },
         cancelAnimationFrame: id => frames.delete(id),
         eewBaseGroup, tsunamiBaseGroup,
         L: { latLngBounds: () => ({ valid: false, isValid() { return this.valid }, extend(target) { if(target) this.valid = true } }) },
-        tempEqlists: { value: '' }, historyList: [{}], activeEewList: [], activeEqlistList: { value: [] }, eqlistList: [],
-        collectFilledAreaBounds: () => ({ isValid: () => false }), getLayerViewTarget: () => ({ lat: 35, lng: 140 }),
+        tempEqlists: { value: '' }, historyList, activeEewList, activeEqlistList: { value: [] }, eqlistList: [],
+        collectFilledAreaBounds: () => ({ isValid: () => false }), shouldIncludeEewSWaveBounds: () => true,
+        getLayerViewTarget: layer => layer.getBounds?.() ?? { lat: 35, lng: 140 },
         isInEqlistFocusRegion: () => true,
         eewBaseMapDefaultFill: '', getGridNetworkRelation: pane => pane === 'grid',
-        statusStore: { isActive: {} }, settingsStore: { mainSettings: { defaultZoom: 6 } },
+        statusStore, toRaw, settingsStore: { mainSettings: { defaultZoom: 6 } },
         isValidViewLatLng: { value: false }, isValidUserLatLng: { value: false }, defaultLatLng: [38.1, 104.6],
         mapLoadWatchStops: new Set(), resetDefaultMenuTimer() {}, handleKeydown() {},
         onBeforeUnmount: callback => unmount.push(callback), onUnmounted: callback => unmount.push(callback),
     })
     return {
-        ...state, map, target, calls, events, timers, intervals, frames, document, menuId, isAutoZoom,
-        eewBaseGroup, tsunamiBaseGroup, frame, flushTimers,
+        ...state, map, statusStore, target, calls, events, timers, intervals, frames, document, menuId, isAutoZoom,
+        activeEewList, eewBaseGroup, tsunamiBaseGroup, frame, flushTimers,
         advancePollingTime,
         flushUpdate: async () => { await nextTick(); frame() },
         finish: () => flushTimers(250), dispose: () => unmount.forEach(callback => callback()),
@@ -217,34 +225,66 @@ test('different targets before the first frame are immediately passed to native 
     assert.equal(s.calls.length, 2, 'only an equivalent latest target is suppressed')
 })
 
-test('different targets during zoom retain Leaflet behavior without queuing or forcing completion', () => {
+test('focus waits for the latest S wave draw without delaying size changes or ending the zoom', async () => {
     const s = setup()
-    s.applyAutoView()
+    s.setView()
+    await s.flushUpdate()
     s.frame()
-    s.target.center.lat += 2
-    s.target.zoom = 9
-    s.applyAutoView()
-    assert.equal(s.calls.length, 2, 'submit immediately while the first zoom is active')
-    assert.equal(s.map._animatingZoom, true, 'do not force the first CSS zoom to end')
-    assert.equal(s.events.includes('zoomend'), false)
-    s.applyAutoView()
-    assert.equal(s.calls.length, 2, 'deduplicate the latest submitted task without inspecting Leaflet state')
+    const order = []
+    s.menuId.value = 'eews'
+    s.activeEewList.push({ eqMessage: {}, sWaveFill: { getBounds() { order.push('bounds'); return {} } } })
+    s.map.containerWidth = 800
+    for(const zoom of [7, 9]) {
+        requestMapDraw(s.map, 'wave', () => { order.push('draw'); s.target.zoom = zoom })
+        s.setView()
+        await s.flushUpdate()
+    }
+    assert.equal(s.map.cachedWidth, 800)
+    assert.deepEqual(order, [])
+    assert.equal(s.calls.length, 1)
+    assert.equal(s.map._animatingZoom, true)
     s.finish()
-    s.flushTimers()
-    assert.equal(s.calls.length, 2, 'do not replay the request after completion')
-    assert.equal(s.map.getZoom(), 8, 'Leaflet itself ignores a different zoom while animating')
-    s.applyAutoView()
-    assert.equal(s.calls.length, 3, 'a previously ignored request is allowed after the animation')
+    await Promise.resolve()
+    assert.deepEqual(order, ['draw'])
+    await s.flushUpdate()
+    assert.deepEqual(order, ['draw', 'bounds'])
+    assert.equal(s.calls.length, 2)
+    assert.equal(s.calls[1].zoom, 9)
 })
 
-test('different pan targets interrupt through native setView while identical targets are skipped', () => {
+test('forced focus survives ordinary requests during zoom but manual input cancels it', async () => {
+    for(const manual of [true, false]) {
+        const s = setup()
+        s.applyAutoView()
+        s.frame()
+        s.menuId.value = 'main'
+        s.map.layers = [{ options: { pane: 'grid', isGridCanvasLayer: true }, hasGrid: () => true }]
+        s.map.containsBounds = true
+        s.target.center.lat += 2
+        s.setView(true)
+        await s.flushUpdate()
+        s.setView()
+        await s.flushUpdate()
+        assert.equal(s.calls.length, 1)
+        if(manual) s.handleManual()
+        s.finish()
+        await Promise.resolve()
+        await s.flushUpdate()
+        assert.equal(s.calls.length, manual ? 1 : 2)
+        s.dispose()
+    }
+})
+
+test('different pan targets interrupt through native setView while identical targets are skipped', async () => {
     const s = setup({ targetZoom: 6 })
-    s.applyAutoView()
-    s.frame()
-    s.applyAutoView()
+    s.setView()
+    await s.flushUpdate()
+    s.setView()
+    await s.flushUpdate()
     assert.equal(s.calls.length, 1)
     s.target.center.lat += 2
-    s.applyAutoView()
+    s.setView()
+    await s.flushUpdate()
     assert.equal(s.calls.length, 2)
     assert.equal(s.events.filter(type => type === 'moveend').length, 1, 'native setView stopped the first pan')
     s.applyAutoView()
@@ -370,6 +410,42 @@ test('large jumps, unsupported animations and zero-pixel pans do not leave a per
     assert.equal(s.calls[0].animate, true)
     s.frame()
     assert.equal(s.map._animatingZoom, true)
+})
+
+test('unmount clears the proxied map in the store and preserves a replacement map', () => {
+    const current = setup()
+    assert.notEqual(current.statusStore.map, current.map)
+    assert.equal(toRaw(current.statusStore.map), current.map)
+    current.dispose()
+    assert.equal(current.statusStore.map, null)
+
+    const previous = setup()
+    const replacement = {}
+    previous.statusStore.map = replacement
+    previous.dispose()
+    assert.equal(toRaw(previous.statusStore.map), replacement)
+})
+
+test('unmount deactivates displayed history before map removal and releases only its own list', async () => {
+    for(const replaced of [false, true]) {
+        const s = setup()
+        const list = s.statusStore.historyList
+        const order = []
+        list.push({ deactivate() {
+            order.push('deactivate')
+            list.splice(list.indexOf(this), 1)
+            s.setView()
+        } })
+        const replacement = reactive([{}])
+        if(replaced) s.statusStore.historyList = replacement
+        s.map.remove = () => order.push('remove')
+        s.dispose()
+        await nextTick()
+        assert.deepEqual(order, ['deactivate', 'remove'])
+        assert.equal(list.length, 0)
+        assert.equal(s.statusStore.historyList, replaced ? replacement : null)
+        assert.equal(s.frames.size, 0)
+    }
 })
 
 test('hidden pages and unmount retain deferred-view behavior and clean up task listeners', async () => {

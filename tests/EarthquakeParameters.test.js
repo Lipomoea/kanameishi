@@ -366,6 +366,7 @@ test('live map tooltips follow source language', () => {
         const method = section(classSource, '    setMark(){', nextMethod)
         const tooltips = []
         const setMark = evaluate('return ({' + method + '}).setMark', {
+            requestMapDraw: (map, key, draw) => draw(false),
             ...parameters, earthquakeParameterFormats, markRaw: value => value, formatTimeZone: () => '+9',
             L: { marker: () => ({ bindTooltip: text => tooltips.push(text), addTo() {} }) },
             eewCrossIcon: {}, eewCircleIcon: {}, eqlistCrossIcon: {}, cancelCrossIcon: {}, cancelCircleIcon: {},
@@ -423,6 +424,7 @@ test('history tooltips and copying consume localized text fields for every sourc
     })
     const classSource = read('src/classes/EewEqlistClasses.js').split('export class HistoryEvent')[1]
     const setMark = evaluate('return ({' + section(classSource, '    setMark(){', '    update') + '}).setMark', {
+        requestMapDraw: (map, key, draw) => draw(false),
         ...parameters, earthquakeParameterFormats, markRaw: value => value, formatTimeZone: () => '+9',
         L: { marker: () => ({ bindTooltip: text => tooltips.push(text), addTo() {} }) },
         eqlistCrossIcon: {}, cancelCrossIcon: {},

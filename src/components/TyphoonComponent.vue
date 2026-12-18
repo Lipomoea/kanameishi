@@ -6,6 +6,7 @@
 
 <script setup>
 import L from 'leaflet';
+import { requestMapDraw, cancelMapDraw } from '@/features/map/MapZoomController';
 import Http from '@/classes/Http';
 import { useStatusStore } from '@/stores/status';
 import { typhoonUrls } from '@/utils/Urls';
@@ -322,8 +323,18 @@ const removeAllLayers = () => {
     layers = [];
 };
 
+const typhoonDrawKey = Symbol();
 const handleUpdate = () => {
     if (!map) return;
+    updateTime.value = stampToTime(timeStore.getTimeStamp(), 8);
+    if (!typhoonData.length) {
+        cancelMapDraw(map, typhoonDrawKey);
+        removeAllLayers();
+        return;
+    }
+    requestMapDraw(map, typhoonDrawKey, drawTyphoons);
+};
+const drawTyphoons = () => {
     removeAllLayers();
     typhoonData.forEach(typhoonInfo => {
         const currentInfo = typhoonInfo.currentInfo;
@@ -354,7 +365,6 @@ const handleUpdate = () => {
         const svgMarker = createTyphoonSvgMarker(currentInfo);
         addAndRecordLayer(svgMarker);
     });
-    updateTime.value = stampToTime(timeStore.getTimeStamp(), 8);
 };
 
 let unwatchData;
@@ -371,6 +381,7 @@ onBeforeUnmount(() => {
     stopped = true;
     clearTimeout(updateTimer);
     if (unwatchData) unwatchData();
+    cancelMapDraw(map, typhoonDrawKey);
     removeAllLayers();
 });
 </script>

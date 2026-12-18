@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
+import * as mapZoom from '../src/features/map/MapZoomController.js'
+import { createInferenceLayers, createZoomMap } from './fixtures/MapZoom.js'
 
 const coordinates = [[35, 135], [36, 136]]
 const settle = async () => { await Promise.resolve(); await nextTick() }
@@ -12,7 +14,8 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         .replace(/^import[^\n]*\n/gm, '')
         .replaceAll('import.meta.url', 'componentUrl')
     const scope = effectScope()
-    const map = markRaw({ on() {}, off() {}, hasLayer() { return false }, eachLayer() {} })
+    const map = markRaw(Object.assign(createZoomMap(), { hasLayer() { return false }, eachLayer() {} }))
+    const { L, markers } = createInferenceLayers()
     const status = reactive({ map: null, seisNetReplayDelay: 0, isActive: { niedNet: false } })
     const settings = reactive({
         advancedSettings: { fallbackSvgStationRender: true },
@@ -57,6 +60,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         setGrids() {}
     }
     const dependencies = {
+        ...mapZoom,
         ref, reactive, computed, watch, StationFrameQueue,
         componentUrl: new URL('../src/components/components/NiedNet.vue', import.meta.url).href,
         onMounted: callback => mounted.push(callback),
@@ -78,7 +82,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         NiedStation: FakeStation, NiedStationCanvasLayer: FakeLayer, NiedGridCanvasLayer: FakeLayer,
         niedSitePub: publishedCoordinates.map(([latitude, longitude]) => ({ latitude, longitude })),
         abnormalNiedStations: {}, simpleIcon: ref(false),
-        L: { icon: options => options }, infHypoIconUrl: '',
+        L, infHypoIconUrl: '', shouldDisplayInferredHypocenter: () => true,
         document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
         exactRound: (value, digits) => Number(value.toFixed(digits)),
         calcDistanceKm: (first, second) => { distances.push([first, second]); return 10 },
@@ -93,7 +97,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     }
     const state = scope.run(() => new Function(...Object.keys(dependencies), source + `
         return {
-            stations, stationList, siteConfigId, fetchStationList, commitFrame,
+            stations, stationList, siteConfigId, fetchStationList, commitFrame, renderInferredHypocenters,
             adjStationIds, adjStations4Hypo, triggerDiffToleranceMatrix,
             generation: () => requestGeneration,
             pending: () => pendingStationFrame,
@@ -113,7 +117,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     }
     context.after(stop)
     return {
-        ...state, map, status, settings, created, updates, distances, provided, stop, dataRequests,
+        ...state, map, markers, status, settings, created, updates, distances, provided, stop, dataRequests,
         requests, timers, timeouts, messages, requestedOffsets,
         poll: (timestamp = 1000) => {
             targetStamp = timestamp
@@ -135,6 +139,31 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         }),
     }
 }
+
+test('NIED activity changes immediately while only the latest inferred marker draws after zoom', async context => {
+    const app = setup(context)
+    app.status.map = app.map
+    app.settings.mainSettings.displaySeisNet.niedHypoInf = true
+    app.settings.effectiveNiedHypoInfTextInfo = 0
+    await nextTick()
+    const render = lat => app.renderInferredHypocenters([{ score: 1, hypocenter: { lat, lng: 139 } }])
+    app.map.fire('zoomstart')
+    render(34)
+    render(35)
+    assert.equal(app.status.isActive.niedInfHypo, true)
+    assert.deepEqual(app.markers, [])
+    app.map.fire('zoomend')
+    await Promise.resolve()
+    assert.deepEqual(app.markers, [[35, 139]])
+    app.map.fire('zoomstart')
+    render(36)
+    app.renderInferredHypocenters([])
+    assert.equal(app.status.isActive.niedInfHypo, false)
+    assert.deepEqual(app.markers, [])
+    app.map.fire('zoomend')
+    await Promise.resolve()
+    assert.deepEqual(app.markers, [])
+})
 
 test('NIED retains an early station list and waits for the map before creating instances', async context => {
     const app = setup(context)
