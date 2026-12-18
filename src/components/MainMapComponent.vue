@@ -412,6 +412,7 @@ import ScrollingText from './components/ScrollingText.vue';
 import { calcPassedTime, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, msToTime, stampToTime, systemTimeZone } from '@/utils/Utils';
 import { topojsonUrls } from '@/utils/Urls';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
+import { jmaAreaOrder } from '@/utils/JmaAreaOrder';
 import { mergeJmaHistoryAreas } from '@/features/history/JmaEarthquakeDetail';
 import { selectIntensityDisplayLists } from '@/features/map/IntensityList';
 import { isTauri } from '@tauri-apps/api/core';
@@ -1752,6 +1753,9 @@ const shindoList = computed(() => {
     const newShindoList = []
     const order = ['7', '6+', '6-', '5+', '5-', '4', '3', '2', '1']
     for(let int of order) {
+        shindoList[int]?.sort((a, b) =>
+            (jmaAreaOrder[a] ?? Number.MAX_SAFE_INTEGER) - (jmaAreaOrder[b] ?? Number.MAX_SAFE_INTEGER)
+        )
         shindoList[int]?.forEach(name => {
             newShindoList.push({
                 name: jmaWarnArea.value[name].name || name,

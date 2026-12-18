@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { computed, ref } from 'vue'
 import { selectIntensityDisplayLists } from '../src/features/map/IntensityList.js'
+import { jmaAreaOrder } from '../src/utils/JmaAreaOrder.js'
 import { read, shindoUtils } from './fixtures/JmaEarthquakeDetail.js'
 
 const utilsSource = read('src/utils/Utils.js')
@@ -100,16 +101,55 @@ test('handles empty and single-scale lists without mutating inputs or the shared
     assert.deepEqual(classNames, classOrder)
 })
 
-test('component keeps full candidates and recomputes display allocation when either list changes', () => {
+const createIntensityLists = jmaWarnArea => {
     const component = read('src/components/MainMapComponent.vue')
     const start = component.indexOf('const csisList = ref([])')
     const end = component.indexOf('const jpEewInfoList =', start)
     assert.ok(start >= 0 && end > start)
+    const dependencies = { ...shindoUtils, computed, ref, jmaWarnArea, jmaAreaOrder, classNameArray: classNames, selectIntensityDisplayLists }
+    return new Function(...Object.keys(dependencies),
+        component.slice(start, end) + '\nreturn { csisList, shindoList, displayIntensityLists };')(...Object.values(dependencies))
+}
+
+const regions = JSON.parse(read('public/json/jp.eew.topo.json')).objects.region.geometries
+
+test('static JMA name and code indices match the current map feature order', () => {
+    const expected = Object.create(null)
+    regions.forEach(({ properties: { name, code } }, index) => {
+        expected[name] = index
+        if(code) expected[code] = index
+    })
+    assert.deepEqual(jmaAreaOrder, expected, 'Regenerate with node etc/utils/generate_jma_area_order.mjs')
+})
+
+test('same-shindo names follow feature order before the cutoff from the first render across provider changes', () => {
+    const areas = regions.slice(0, 110).map(({ properties }) => [properties.name, { intensity: '4' }])
+    const jmaWarnArea = ref(Object.fromEntries([...areas].reverse()))
+    const { displayIntensityLists } = createIntensityLists(jmaWarnArea)
+    const displayed = () => names(displayIntensityLists.value.shindoList)
+    const expected = areas.slice(0, 100).map(([name]) => name)
+    assert.deepEqual(displayed(), expected)
+    jmaWarnArea.value = Object.fromEntries(areas)
+    assert.deepEqual(displayed(), expected)
+})
+
+test('history follows feature order within each shindo and keeps unmatched areas last in their original order', () => {
+    const jmaWarnArea = ref({
+        '1': { name: 'A', intensity: '4' },
+        '2': { name: 'B', intensity: '4' },
+        '100': { name: '石狩地方北部', intensity: '4' },
+        '101': { name: '石狩地方中部', intensity: '4' },
+        '102': { name: '石狩地方南部', intensity: '5弱' },
+    })
+    const { shindoList } = createIntensityLists(jmaWarnArea)
+    assert.deepEqual(names(shindoList.value), ['石狩地方南部', '石狩地方北部', '石狩地方中部', 'A', 'B'])
+})
+
+test('component keeps full candidates and recomputes display allocation when either list changes', () => {
+    const component = read('src/components/MainMapComponent.vue')
     const jmaWarnArea = ref(Object.fromEntries(items('jma', 120, 'red').map(entry =>
         [entry.name, { ...entry, intensity: '6-' }])))
-    const dependencies = { ...shindoUtils, computed, ref, jmaWarnArea, classNameArray: classNames, selectIntensityDisplayLists }
-    const { csisList, shindoList, displayIntensityLists } = new Function(...Object.keys(dependencies),
-        component.slice(start, end) + '\nreturn { csisList, shindoList, displayIntensityLists };')(...Object.values(dependencies))
+    const { csisList, shindoList, displayIntensityLists } = createIntensityLists(jmaWarnArea)
     assert.equal(shindoList.value.length, 120)
     assert.equal(displayIntensityLists.value.shindoList.length, 100)
 

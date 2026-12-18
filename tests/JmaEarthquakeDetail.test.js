@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, watch } from 'vue'
 import { jmaDetail, shindoUtils, read, report, quake } from './fixtures/JmaEarthquakeDetail.js'
+import { jmaAreaOrder } from '../src/utils/JmaAreaOrder.js'
 import { cancelMapDraw, requestMapDraw } from '../src/features/map/MapZoomController.js'
 import { createZoomMap } from './fixtures/MapZoom.js'
 
@@ -247,7 +248,7 @@ test('history region colors and labels merge all events by code and recompute on
     const component = read('src/components/MainMapComponent.vue')
     const start = component.indexOf('const jmaWarnArea ='), end = component.indexOf('const jpEewInfoList =', start)
     const historyList = reactive([])
-    const dependencies = { ...shindoUtils, ...jmaDetail, computed, ref: value => ({ value }), historyList, menuId: { value: 'eqlists' } }
+    const dependencies = { ...shindoUtils, ...jmaDetail, computed, ref: value => ({ value }), historyList, menuId: { value: 'eqlists' }, jmaAreaOrder }
     const { jmaWarnArea, shindoList } = new Function(...Object.keys(dependencies), component.slice(start, end) + '\nreturn { jmaWarnArea, shindoList };')(...Object.values(dependencies))
     const one = normalizeJmaIntensityEvent(quake('a')), two = normalizeJmaIntensityEvent(quake('b'))
     two.areas[0].intensity = '6強'
