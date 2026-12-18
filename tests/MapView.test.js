@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { getEventListeners } from 'node:events'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { computed, effectScope, nextTick, reactive, ref, toRaw, watch } from 'vue'
+import { computed, effectScope, nextTick, reactive, ref, toRaw, watch, watchEffect } from 'vue'
 import { initMapZoom, destroyMapZoom, isMapZooming, requestMapDraw } from '../src/features/map/MapZoomController.js'
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
@@ -153,7 +154,7 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
     const document = { visibilityState: 'visible', removeEventListener() {} }
     const source = `let isDisposed = false, autoZoomTimer;
         let mainInterval, terminatorInterval, terminatorUpdateTimer,
-            mapLoadMessageTimer, mapLoadRetryTimer, defaultMenuTimer, tempEqlistsTimer;
+            mapLoadMessageTimer, mapLoadRetryTimer, tempEqlistsTimer;
         ${section('const handleManual =', 'const handleMenu =')}
         ${section('const clearHistoryList =', 'watch(() => settingsStore.mainSettings.displayHistoryStations,')}
         ${section('const handleVisibilityChange =', 'onMounted(')}
@@ -177,7 +178,7 @@ const setup = ({ zoom = 6, targetZoom = 8, zoomAnimated = true } = {}) => {
         eewBaseMapDefaultFill: '', getGridNetworkRelation: pane => pane === 'grid',
         statusStore, toRaw, settingsStore: { mainSettings: { defaultZoom: 6 } },
         isValidViewLatLng: { value: false }, isValidUserLatLng: { value: false }, defaultLatLng: [38.1, 104.6],
-        mapLoadWatchStops: new Set(), resetDefaultMenuTimer() {}, handleKeydown() {},
+        mapLoadWatchStops: new Set(), handleKeydown() {},
         onBeforeUnmount: callback => unmount.push(callback), onUnmounted: callback => unmount.push(callback),
     })
     return {
@@ -726,6 +727,65 @@ test('viewport resizing preserves map position before any focus animation', asyn
         }
         finally { stop(); s.dispose() }
     }
+})
+
+test('menu activity shares a 100ms throttle and only runs outside the default menu', async () => {
+    const scope = effectScope()
+    const document = new EventTarget()
+    const types = ['pointermove', 'pointerdown', 'touchmove', 'wheel', 'keydown', 'input']
+    const menuId = ref('main'), defaultMenuId = ref('main'), isAutoZoom = ref(false)
+    const statusStore = { showStatusPanel: true }
+    const timers = new Map(), updates = []
+    let now = 0
+    scope.run(() => evaluate(section('    const activityEvents =', '    watch(menuId,'), {
+        document, watchEffect, menuId, defaultMenuId, isAutoZoom, statusStore,
+        performance: { now: () => now },
+        setTimeout(fn, delay) { timers.set(fn, now + delay); return fn },
+        clearTimeout: fn => timers.delete(fn),
+        requestMapUpdate: update => updates.push(update),
+    }))
+    const checkInactive = () => {
+        assert.equal(timers.size, 0)
+        for(const type of types) assert.equal(getEventListeners(document, type).length, 0)
+    }
+    checkInactive()
+    menuId.value = 'settings'
+    await nextTick()
+    assert.deepEqual([...timers.values()], [60000])
+    now = 10
+    for(const type of types) {
+        assert.equal(getEventListeners(document, type).length, 1)
+        const deadline = now + 60000
+        document.dispatchEvent(new Event(type))
+        assert.deepEqual([...timers.values()], [deadline])
+        now += 99
+        document.dispatchEvent(new Event('input'))
+        assert.deepEqual([...timers.values()], [deadline])
+        now++
+    }
+    assert.equal(isAutoZoom.value, false)
+    now = [...timers.values()][0]
+    const [expire] = timers.keys()
+    expire()
+    await nextTick()
+    assert.equal(menuId.value, 'main')
+    assert.equal(statusStore.showStatusPanel, false)
+    assert.deepEqual(updates, [{ focus: false }])
+    checkInactive()
+
+    menuId.value = 'eews'
+    await nextTick()
+    document.dispatchEvent(new Event('wheel'))
+    now += 20
+    menuId.value = 'main'
+    await nextTick()
+    checkInactive()
+    now += 20
+    menuId.value = 'settings'
+    await nextTick()
+    assert.deepEqual([...timers.values()], [now + 60000])
+    scope.stop()
+    checkInactive()
 })
 
 test('drawer content survives closing and follows the latest open menu on reversal', async () => {

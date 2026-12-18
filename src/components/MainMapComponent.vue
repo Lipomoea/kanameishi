@@ -803,6 +803,9 @@ onMounted(()=>{
     map.createPane('typhoonIconMarkerPane')
     map.getPane('typhoonIconMarkerPane').style.zIndex = 204
     map.on('dragstart', handleManual)
+    map.on('zoomstart', () => {
+        if(map.touchZoom?._zooming) handleManual()
+    })
     map.on('zoomend', () => zoomLevel.value = map.getZoom())
     if(settingsStore.advancedSettings.preventFlickerMode){
         map.on('zoomstart', ()=>{setMapHeight('calc(100% - 1px)');})
@@ -903,15 +906,36 @@ onMounted(()=>{
             setView(true)
         }
     }, { immediate: true })
-    watchEffect(() => {
-        document.removeEventListener('mousemove', resetDefaultMenuTimer)
-        if(menuId.value == defaultMenuId.value){
+    const activityEvents = ['pointermove', 'pointerdown', 'touchmove', 'wheel', 'keydown', 'input']
+    const activityOptions = { capture: true, passive: true }
+    watchEffect(onCleanup => {
+        if(menuId.value === defaultMenuId.value) return
+
+        let defaultMenuTimer
+        let lastReset = -Infinity
+        const resetDefaultMenuTimer = () => {
             clearTimeout(defaultMenuTimer)
+            defaultMenuTimer = setTimeout(() => {
+                menuId.value = defaultMenuId.value
+                statusStore.showStatusPanel = false
+                requestMapUpdate({ focus: isAutoZoom.value })
+            }, 60 * 1000)
         }
-        else{
+        const handleActivity = () => {
+            const now = performance.now()
+            if(now - lastReset < 100) return
+            lastReset = now
             resetDefaultMenuTimer()
-            document.addEventListener('mousemove', resetDefaultMenuTimer)
         }
+
+        resetDefaultMenuTimer()
+        for(const type of activityEvents)
+            document.addEventListener(type, handleActivity, activityOptions)
+        onCleanup(() => {
+            clearTimeout(defaultMenuTimer)
+            for(const type of activityEvents)
+                document.removeEventListener(type, handleActivity, activityOptions)
+        })
     })
     watch(menuId, (newVal) => {
         clearHistoryList()
@@ -1646,15 +1670,6 @@ const onEachFeature = (feature, layer)=>{
         direction: 'top'
     })
 }
-let defaultMenuTimer
-const resetDefaultMenuTimer = ()=>{
-    clearTimeout(defaultMenuTimer)
-    defaultMenuTimer = setTimeout(() => {
-        menuId.value = defaultMenuId.value
-        statusStore.showStatusPanel = false
-        requestMapUpdate({ focus: isAutoZoom.value })
-    }, 60 * 1000);
-}
 let autoZoomInterval
 const resetAutoZoomInterval = () => {
     clearInterval(autoZoomInterval)
@@ -1789,13 +1804,11 @@ onBeforeUnmount(()=>{
     clearTimeout(mapLoadMessageTimer)
     clearTimeout(mapLoadRetryTimer)
     clearTimeout(autoZoomTimer)
-    clearTimeout(defaultMenuTimer)
     clearTimeout(tempEqlistsTimer)
     clearTimeout(largeZoomingTimer)
     mapLoadWatchStops.forEach(stop => stop())
     mapLoadWatchStops.clear()
     document.removeEventListener('visibilitychange', handleVisibilityChange)
-    document.removeEventListener('mousemove', resetDefaultMenuTimer)
     document.removeEventListener('keydown', handleKeydown)
     activeEewList.length = 0
     eqlistList.length = 0
