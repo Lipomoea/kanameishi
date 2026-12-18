@@ -1018,7 +1018,7 @@ const loadMaps = async (retries = 0) => {
             firstMsg = true
         }, 1000);
     }
-    let resps = [], shouldRetry = false
+    let resps = []
     try {
         let promises
         if(!isTauri() && ('caches' in window)){
@@ -1038,7 +1038,10 @@ const loadMaps = async (retries = 0) => {
     }
     if(isDisposed) return
     const [global, cn, cn_eew, cn_fault, jp, jp_eew, jp_tsunami, kr_eew, cn_tsunami] = resps
-    if(global && cn && cn_eew && cn_fault && jp && jp_eew && kr_eew && jp_tsunami){
+    const needCnTsunamiMap = settingsStore.isDataSourceEnabled('nmefcTsunami')
+        && accessStore.canUse('nmefcTsunamiMap') && 'cn_tsunami' in topojsonUrls
+    if(global && cn && cn_eew && cn_fault && jp && jp_eew && kr_eew && jp_tsunami
+        && (!needCnTsunamiMap || cn_tsunami)) {
         clearTimeout(mapLoadMessageTimer)
         loadBaseMap(global, 'basePane')
         loadBaseMap(jp, 'basePane')
@@ -1226,34 +1229,26 @@ const loadMaps = async (retries = 0) => {
                 setView()
             }, { deep: true, immediate: true }))
         }
-        if(settingsStore.isDataSourceEnabled('nmefcTsunami') && accessStore.canUse('nmefcTsunamiMap') && 'cn_tsunami' in topojsonUrls) {
-            if(cn_tsunami) {
-                cnTsunamiBaseMap = loadBaseMap(cn_tsunami, 'tsunamiBasePane', false, {
-                    color: tsunamiBaseMapDefaultStroke,
-                    opacity: 1,
-                    weight: map.getZoom(),
-                }, tsunamiBaseGroup)
-                map.on('zoomend', () => {
-                    cnTsunamiBaseMap.setStyle({
-                        weight: map.getZoom()
-                    })
+        if(needCnTsunamiMap) {
+            cnTsunamiBaseMap = loadBaseMap(cn_tsunami, 'tsunamiBasePane', false, {
+                color: tsunamiBaseMapDefaultStroke,
+                opacity: 1,
+                weight: map.getZoom(),
+            }, tsunamiBaseGroup)
+            map.on('zoomend', () => {
+                cnTsunamiBaseMap.setStyle({
+                    weight: map.getZoom()
                 })
-                trackMapLoadWatch(watch(nmefcTsunamiWarnArea, newVal => {
-                    cnTsunamiBaseMap.setStyle(feature => ({
-                        color: tsunamiColors[newVal[feature.properties.name]?.className] || tsunamiBaseMapDefaultStroke
-                    }))
-                    setView()
-                }, { deep: true, immediate: true }))
-            }
-            else {
-                shouldRetry = true
-            }
+            })
+            trackMapLoadWatch(watch(nmefcTsunamiWarnArea, newVal => {
+                cnTsunamiBaseMap.setStyle(feature => ({
+                    color: tsunamiColors[newVal[feature.properties.name]?.className] || tsunamiBaseMapDefaultStroke
+                }))
+                setView()
+            }, { deep: true, immediate: true }))
         }
     }
-    else{
-        shouldRetry = true
-    }
-    if(shouldRetry) {
+    else {
         if(retries < 50) {
             clearTimeout(mapLoadRetryTimer)
             mapLoadRetryTimer = setTimeout(() => {
