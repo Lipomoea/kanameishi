@@ -1,6 +1,6 @@
 import { formatMagnitude } from '@/utils/EarthquakeParameters';
-import { calcPassedTime, calcWaveDistance, calcReachTime, playSound, sendMyNotification, getClassLevel, focusWindow, calcCsisLevel, calcJmaShindoLevel, getShindoRank, timeToStamp, formatTimeZone, calcDistanceKm } from '@/utils/Utils';
-import travelTimes from '@/utils/TravelTimes';
+import { calcPassedTime, playSound, sendMyNotification, getClassLevel, focusWindow, calcCsisLevel, calcJmaShindoLevel, getShindoRank, timeToStamp, formatTimeZone, calcDistanceKm } from '@/utils/Utils';
+import { calcWaveDistance, calcReachTime } from '@/utils/WaveTravel';
 import { chimeUrls, iconUrls } from '@/utils/Urls';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -87,8 +87,7 @@ export class EewEvent {
         this.markerDrawKey = Symbol()
         this.waveDrawKey = Symbol()
         this.waveUpdated = false
-        this.maxRadius1 = 2000
-        this.maxRadius2 = 10000
+        this.maxRadius = 10000
         this.maxWaveRadius = 2000
         this.gradId = `sWaveGradient-${this.eqMessage.source}-${this.eqMessage.id}`
         this.handleTempEqlists = handleTempEqlists
@@ -229,18 +228,11 @@ export class EewEvent {
         }, 1000 / settingsStore.mainSettings.maxWaveRenderRate - used);
     }
     switchDrawWaves(passedTime, updated){
-        let p_reach, p_radius, s_reach, s_radius
-        let p_info = calcWaveDistance(travelTimes.jma2001, true, this.eqMessage.calcDepth, passedTime)
-        if(p_info.radius > this.maxRadius1) p_info = calcWaveDistance(travelTimes.jb, true, this.eqMessage.calcDepth, passedTime)
-        p_reach = p_info.reach
-        p_radius = p_info.radius
-        let s_info = calcWaveDistance(travelTimes.jma2001, false, this.eqMessage.calcDepth, passedTime)
-        if(s_info.radius > this.maxRadius1) s_info = calcWaveDistance(travelTimes.jb, false, this.eqMessage.calcDepth, passedTime)
-        s_reach = s_info.reach
-        s_radius = s_info.radius
+        const { reach: p_reach, radius: p_radius } = calcWaveDistance(true, this.eqMessage.calcDepth, passedTime)
+        const { reach: s_reach, radius: s_radius } = calcWaveDistance(false, this.eqMessage.calcDepth, passedTime)
         if(updated) this.clearWaves()
-        if(p_radius > 0 && p_radius <= this.maxRadius2) {
-            const opacity = p_radius <= this.maxWaveRadius ? this.calcOpacity(p_radius, 0, this.maxWaveRadius, 0.25, 1) : this.calcOpacity(p_radius, this.maxWaveRadius, this.maxRadius2, 0, 0.25)
+        if(p_radius > 0 && p_radius <= this.maxRadius) {
+            const opacity = p_radius <= this.maxWaveRadius ? this.calcOpacity(p_radius, 0, this.maxWaveRadius, 0.25, 1) : this.calcOpacity(p_radius, this.maxWaveRadius, this.maxRadius, 0, 0.25)
             if(!this.pWave) {
                 this.pWave = markRaw(L.circle(this.hypoLatLng, {
                     color: 'white',
@@ -312,8 +304,8 @@ export class EewEvent {
                 }
                 break
         }
-        if(s_radius > 0 && s_radius <= this.maxRadius2) {
-            const opacity = s_radius <= this.maxWaveRadius ? this.calcOpacity(s_radius, 0, this.maxWaveRadius, 0.25, 1) : this.calcOpacity(s_radius, this.maxWaveRadius, this.maxRadius2, 0, 0.25)
+        if(s_radius > 0 && s_radius <= this.maxRadius) {
+            const opacity = s_radius <= this.maxWaveRadius ? this.calcOpacity(s_radius, 0, this.maxWaveRadius, 0.25, 1) : this.calcOpacity(s_radius, this.maxWaveRadius, this.maxRadius, 0, 0.25)
             if(!this.sWave) {
                 this.sWave = markRaw(L.circle(this.hypoLatLng, {
                     color,
@@ -418,8 +410,8 @@ export class EewEvent {
                 this.maxWaveRadius = Math.min(Math.max(50 * this.eqMessage.calcMagnitude ** 2, 200), 2000)
                 if(this.isValidUserLatLng) {
                     this.userDist = calcDistanceKm(this.hypoLatLng, this.userLatLng)
-                    this.pReachTime = calcReachTime(this.userDist <= this.maxRadius1 ? travelTimes.jma2001 : travelTimes.jb, true, this.eqMessage.calcDepth, this.userDist)
-                    this.sReachTime = calcReachTime(this.userDist <= this.maxRadius1 ? travelTimes.jma2001 : travelTimes.jb, false, this.eqMessage.calcDepth, this.userDist)
+                    this.pReachTime = calcReachTime(true, this.eqMessage.calcDepth, this.userDist)
+                    this.sReachTime = calcReachTime(false, this.eqMessage.calcDepth, this.userDist)
                     this.userCsis = settingsStore.advancedSettings.forceCalcInt && !this.eqMessage.isAssumption ? 
                         calcCsisLevel(this.eqMessage.magnitude, this.eqMessage.calcDepth, this.userDist) : '?'
                     this.userShindo = 
@@ -556,7 +548,7 @@ export class EewEvent {
         if(isFirst) this.handleTempEqlists(0)
     }
     handleCountdown(passedTime){
-        if(settingsStore.mainSettings.displayCountdown && this.isValidUserLatLng && (this.userDist <= this.maxRadius2 && !this.eqMessage.isAssumption || settingsStore.mainSettings.forceDisplayCountdown)){
+        if(settingsStore.mainSettings.displayCountdown && this.isValidUserLatLng && (this.userDist <= this.maxRadius && !this.eqMessage.isAssumption || settingsStore.mainSettings.forceDisplayCountdown)){
             this.countdown = Math.max(this.sReachTime - passedTime, 0)
             this.pCountdown = Math.max(this.pReachTime - passedTime, 0)
             if(settingsStore.mainSettings.playCountdownSound && this.shouldAction && !this.mute && (

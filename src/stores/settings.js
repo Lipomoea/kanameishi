@@ -30,6 +30,7 @@ const createDefaultSettings = () => {
                 palertHypoInf: false,
                 palertHypoInfAlwaysOn: false,
                 palertHypoInfTextInfo: 0,
+                palertHypoInfShowGraph: false,
                 displayPalertShindo: false,
                 tremNet: false,
                 tremApi: '',
@@ -40,6 +41,7 @@ const createDefaultSettings = () => {
                 niedHypoInf: false,
                 niedHypoInfAlwaysOn: false,
                 niedHypoInfTextInfo: 0,
+                niedHypoInfShowGraph: false,
                 kmaNet: false,
                 kmaSensitivity: 1,
                 kmaIntHold: 1,
@@ -220,6 +222,14 @@ export const useSettingsStore = defineStore('settingsStore', {
                 ])),
             ]))
         },
+        effectiveNiedHypoInfShowGraph(state) {
+            const net = state.mainSettings.displaySeisNet
+            return net.niedNet && net.niedHypoInf && net.niedHypoInfShowGraph && useAccessStore().canUse('advancedHypoInf')
+        },
+        effectivePalertHypoInfShowGraph(state) {
+            const net = state.mainSettings.displaySeisNet
+            return net.palertNet && net.palertHypoInf && net.palertHypoInfShowGraph && useAccessStore().canUse('advancedHypoInf')
+        },
         effectiveNiedHypoInfTextInfo(state) {
             const mode = Number(state.mainSettings.displaySeisNet.niedHypoInfTextInfo)
             return useAccessStore().canUse('advancedHypoInf') ? mode : Math.min(mode, 1)
@@ -263,15 +273,14 @@ export const useSettingsStore = defineStore('settingsStore', {
             if(!accessStore.canUse('tremFunctions')) {
                 this.mainSettings.displaySeisNet.tremNet = false
             }
-            if(
-                !accessStore.canUse('advancedHypoInf') &&
-                Number(this.mainSettings.displaySeisNet.niedHypoInfTextInfo) > 1
-            ) {
-                this.mainSettings.displaySeisNet.niedHypoInfTextInfo = 1
-            }
-            if(!accessStore.canUse('advancedHypoInf') && Number(this.mainSettings.displaySeisNet.palertHypoInfTextInfo) > 1) {
-                this.mainSettings.displaySeisNet.palertHypoInfTextInfo = 1
-            }
+            if(!accessStore.canUse('advancedHypoInf')) this.resetAdvancedHypoInfSettings()
+        },
+        resetAdvancedHypoInfSettings() {
+            const net = this.mainSettings.displaySeisNet
+            if(Number(net.niedHypoInfTextInfo) > 1) net.niedHypoInfTextInfo = 1
+            if(Number(net.palertHypoInfTextInfo) > 1) net.palertHypoInfTextInfo = 1
+            net.niedHypoInfShowGraph = false
+            net.palertHypoInfShowGraph = false
         },
         setDataSourceEnabled(source, enabled) {
             const apis = this.mainSettings.dataSources[source]

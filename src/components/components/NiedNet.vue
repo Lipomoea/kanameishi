@@ -13,7 +13,7 @@ import axios from 'axios';
 import { useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
 import { seisNetUrls, iconUrls } from '@/utils/Urls';
-import { getTimeNumberString, playSound, sendMyNotification, focusWindow, getShindoFromLevel, exactRound, timeToStamp, calcDistanceKm, calcBearingDeg, stampToTime, calcWaveDistance } from '@/utils/Utils';
+import { getTimeNumberString, playSound, sendMyNotification, focusWindow, getShindoFromLevel, exactRound, timeToStamp, calcDistanceKm, calcBearingDeg, stampToTime } from '@/utils/Utils';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { abnormalNiedStations, NiedStation, simpleIcon } from '@/classes/StationClasses';
@@ -23,7 +23,8 @@ import { requestMapDraw, cancelMapDraw, isMapZooming } from '@/features/map/MapZ
 import { niedSitePub } from '@/utils/NiedSitePub';
 import { mergeNiedHypocenterUpdates } from '@/features/stations/NiedHypocenterUpdates';
 import { createHypocenterTriggerSnapshots } from '@/features/stations/HypocenterTriggerSnapshots';
-import travelTimes from '@/utils/TravelTimes';
+import { calcWaveDistance } from '@/utils/WaveTravel';
+import { summarizePicks } from '@/features/stations/HypocenterGraphs';
 import infHypoIconUrl from '@/assets/icon/hypocenter/infHypo.svg';
 
 const statusStore = useStatusStore()
@@ -58,6 +59,7 @@ const niedPeriodMaxShindo = inject('niedPeriodMaxShindo')
 const niedPeriodBarClass = inject('niedPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
 const setView = inject('setView')
+const hypocenterGraphs = inject('hypocenterGraphs')
 const getVisibleMapSize = inject('getVisibleMapSize')
 const isDrawerOpen = inject('isDrawerOpen')
 const activeEewList = inject('activeEewList')
@@ -392,11 +394,6 @@ const postPendingHypocenterUpdate = () => {
     pendingHypocenterUpdate = null
     postHypocenterUpdate(update)
 }
-const getPickDisplayWave = pickResult => {
-    if(pickResult.excludedReason === 'duplicate-phase') return 'D'
-    if(pickResult.weight > 0 || pickResult.wave === 'O' || pickResult.wave === 'L') return pickResult.wave
-    return null
-}
 const getFilterStageText = result => {
     const inferenceLevels = Array.isArray(result.inferenceFilterStageLevels) && result.inferenceFilterStageLevels.length > 0
         ? result.inferenceFilterStageLevels
@@ -427,19 +424,15 @@ const renderInferredHypocenters = results => {
     setView()
 }
 const drawInferredHypocenters = visibleResults => {
+    const graphs = hypocenterGraphs.update('nied', visibleResults)
     inferredHypocenterLayers.clearLayers()
     inferredHypocenterLabelLayers = []
     visibleResults
         .forEach(result => {
             const { lat, lng, depth } = result.hypocenter
             const latLng = [lat, lng]
-            const pickResults = Array.isArray(result.pickResults) ? result.pickResults : []
-            const waveCounts = pickResults.reduce((counts, pickResult) => {
-                const displayWave = getPickDisplayWave(pickResult)
-                if(!displayWave) return counts
-                counts[displayWave] = (counts[displayWave] || 0) + 1
-                return counts
-            }, {})
+            const waveCounts = graphs?.get(result.clusterId)?.counts ??
+                (settingsStore.effectiveNiedHypoInfTextInfo === 2 ? summarizePicks(result).counts : null)
             const clusterStationCount = result.clusterStationCount ?? result.effectiveStationCount ?? 0
             const originTimeJst = Number.isFinite(result.originStamp) ? stampToTime(result.originStamp, 9) : '-'
             createInferredWaveLayers(latLng, result)
@@ -578,8 +571,7 @@ const createInferredWaveLayers = (latLng, result) => {
     ].filter(Boolean)
 }
 const createInferredWaveLayer = (latLng, depth, passedTime, isPWave, color) => {
-    let waveInfo = calcWaveDistance(travelTimes.jma2001, isPWave, depth, passedTime)
-    if(waveInfo.radius > 2000) waveInfo = calcWaveDistance(travelTimes.jb, isPWave, depth, passedTime)
+    const waveInfo = calcWaveDistance(isPWave, depth, passedTime)
     if(!Number.isFinite(waveInfo.radius) || waveInfo.radius <= 0) return null
     return L.circle(latLng, {
         radius: waveInfo.radius * 1000,
@@ -597,6 +589,7 @@ const clearInferredHypocenters = () => {
     inferredHypocenterLayers?.clearLayers()
     inferredHypocenterLabelLayers = []
     statusStore.isActive.niedInfHypo = false
+    hypocenterGraphs.clear('nied')
 }
 const destroyInferredHypocenterLayers = () => {
     inferredHypocenterMap?.off('zoomend moveend', layoutInferredHypocenterLabels)
@@ -726,6 +719,7 @@ const scheduleTimelineSwitch = () => {
     })
     clearAbnormalList()
     cancelMapDraw(inferredHypocenterMap, inferredHypocenterDrawKey)
+    hypocenterGraphs.clear('nied')
     resetHypocenterWorker()
 }
 const commitFrame = frame => {

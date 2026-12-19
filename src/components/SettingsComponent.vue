@@ -105,6 +105,13 @@
                                     <el-option label="详细" :value="2" v-show="accessStore.canUse('advancedHypoInf')" />
                                 </el-select>
                             </div>
+                            <div v-if="accessStore.canUse('advancedHypoInf')" class="switch-full pl-8">
+                                <span>显示震源推算图表</span>
+                                <el-switch
+                                    v-model="settingsStore.mainSettings.displaySeisNet.palertHypoInfShowGraph"
+                                    :disabled="!settingsStore.mainSettings.displaySeisNet.palertNet || !settingsStore.mainSettings.displaySeisNet.palertHypoInf"
+                                />
+                            </div>
                         </div>
                         <div class="w-full" v-if="accessStore.canUse('tremFunctions')">
                             <div class="switch-full">
@@ -200,6 +207,13 @@
                                     <el-option label="打开" :value="1" />
                                     <el-option label="详细" :value="2" v-show="accessStore.canUse('advancedHypoInf')" />
                                 </el-select>
+                            </div>
+                            <div v-if="accessStore.canUse('advancedHypoInf')" class="switch-full pl-8">
+                                <span>显示震源推算图表</span>
+                                <el-switch
+                                    v-model="settingsStore.mainSettings.displaySeisNet.niedHypoInfShowGraph"
+                                    :disabled="!settingsStore.mainSettings.displaySeisNet.niedNet || !settingsStore.mainSettings.displaySeisNet.niedHypoInf"
+                                />
                             </div>
                         </div>
                         <div class="w-full">
@@ -1654,10 +1668,7 @@ const handleAdvance = (val)=>{
         }
         case 'disableAdvancedHypoInf': {
             accessStore.revoke('advancedHypoInf')
-            if (settingsStore.mainSettings.displaySeisNet.niedHypoInfTextInfo == 2)
-                settingsStore.mainSettings.displaySeisNet.niedHypoInfTextInfo = 1
-            if (settingsStore.mainSettings.displaySeisNet.palertHypoInfTextInfo == 2)
-                settingsStore.mainSettings.displaySeisNet.palertHypoInfTextInfo = 1
+            settingsStore.resetAdvancedHypoInfSettings()
             ElMessage({
                 message: '功能已关闭',
                 type: 'success'

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
+import { summarizePicks, useHypocenterGraphs } from '../src/features/stations/HypocenterGraphs.js'
 import * as mapZoom from '../src/features/map/MapZoomController.js'
 import { createInferenceLayers, createZoomMap } from './fixtures/MapZoom.js'
 
@@ -26,7 +27,9 @@ const setup = context => {
             onShake: {},
         },
     })
+    const hypocenterGraphs = scope.run(() => useHypocenterGraphs(settings, () => 10))
     const provided = {
+        hypocenterGraphs,
         palertUpdateTime: ref('1970-01-01 08:00:00'), palertMaxShindo: ref('?'),
         palertPeriodMaxShindo: ref('?'), palertPeriodBarClass: ref('gray'), activeEewList: ref([]),
         setView() {}, handleTempEqlists() {},
@@ -54,7 +57,7 @@ const setup = context => {
         terminate() { this.terminated = true }
     }
     const dependencies = {
-        ...mapZoom,
+        ...mapZoom, summarizePicks,
         reactive, computed, watch, StationFrameQueue,
         componentUrl: new URL('../src/components/components/PalertNet.vue', import.meta.url).href,
         onMounted: callback => mounted.push(callback),
@@ -125,17 +128,21 @@ test('P-Alert draws inferred markers during pan and cancels pending replacements
     app.status.map = app.map
     app.settings.mainSettings.displaySeisNet.palertHypoInf = true
     app.settings.effectivePalertHypoInfTextInfo = 0
+    app.settings.effectivePalertHypoInfShowGraph = true
+    const graphs = app.provided.hypocenterGraphs.graphs
     await nextTick()
-    const render = lat => app.renderInferredHypocenters([{ score: 1, hypocenter: { lat, lng: 121 } }])
+    const render = lat => app.renderInferredHypocenters([{ clusterId: lat, updates: 1, score: 1, hypocenter: { depth: 10, lat, lng: 121 } }])
     app.map.fire('movestart')
     render(23)
     app.map.fire('moveend').fire('zoomstart')
     render(24)
     assert.equal(app.status.isActive.palertInfHypo, true)
     assert.deepEqual(app.markers, [[23, 121]])
+    assert.deepEqual(graphs.value.map(graph => graph.clusterId), [23])
     app.settings.mainSettings.displaySeisNet.palertHypoInf = false
     await nextTick()
     assert.equal(app.status.isActive.palertInfHypo, false)
+    assert.deepEqual(graphs.value, [])
     assert.deepEqual(app.markers, [])
     app.map.fire('zoomend')
     await Promise.resolve()

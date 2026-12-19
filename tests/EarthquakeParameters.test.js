@@ -6,7 +6,7 @@ import utc from 'dayjs/plugin/utc.js'
 import { compile, computed, createSSRApp, reactive, ref, watch } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import * as parameters from '../src/utils/EarthquakeParameters.js'
-import travelTimes from '../src/utils/TravelTimes.js'
+import { calcWaveDistance, calcReachTime } from '../src/utils/WaveTravel.js'
 
 dayjs.extend(utc)
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
@@ -29,11 +29,11 @@ const formatHistoryTextFields = evaluate(section(read('src/stores/status.js'),
 })
 const math = evaluate('const EARTH_RADIUS_KM = 6371.0088;\n' +
     section(utilsSource, 'const calcLineDis =', 'export const calcCsis =') +
-    ['calcWaveDistance', 'calcReachTime', 'calcCsis', 'getCsisLevelFromCsis', 'calcCsisLevel',
+    ['calcCsis', 'getCsisLevelFromCsis', 'calcCsisLevel',
         'calcJmaShindo', 'getShindoFromInstShindo', 'calcJmaShindoLevel', 'calcMaxJmaShindoLevel',
         'shindoScale', 'getShindoRank'].map(extractUtility).join('\n') +
     '\nreturn { calcWaveDistance, calcReachTime, calcCsisLevel, calcJmaShindoLevel, calcMaxJmaShindoLevel, getShindoRank };', {
-    calcDistanceKm: () => 100,
+    calcWaveDistance, calcReachTime, calcDistanceKm: () => 100,
     formatShindo, jmaSeisIntLoc: { test: { location: [36, 140], arv: 1 } },
 })
 
@@ -124,11 +124,11 @@ test('travel times keep the depth fallback while intensity requires a real magni
     const raw = { magnitude: null, depth: null }
     const { calcDepth } = parameters.getCalculationParameters(raw)
     for(const isPWave of [true, false]) {
-        assert.deepEqual(math.calcWaveDistance(travelTimes.jma2001, isPWave, calcDepth, 30),
-            math.calcWaveDistance(travelTimes.jma2001, isPWave, 10, 30))
-        const reach = math.calcReachTime(travelTimes.jma2001, isPWave, calcDepth, 100)
+        assert.deepEqual(math.calcWaveDistance(isPWave, calcDepth, 30),
+            math.calcWaveDistance(isPWave, 10, 30))
+        const reach = math.calcReachTime(isPWave, calcDepth, 100)
         assert(Number.isFinite(reach) && reach > 0)
-        assert.equal(reach, math.calcReachTime(travelTimes.jma2001, isPWave, 10, 100))
+        assert.equal(reach, math.calcReachTime(isPWave, 10, 100))
     }
     const location = { location: [36, 140], arv: 1 }
     for(const magnitude of [null, undefined, NaN, Infinity, -Infinity, '', '0', '5']) {
@@ -154,16 +154,16 @@ test('active EEW updates use raw magnitude for intensity while other calculation
     const settingsStore = { mainSettings: { actionMag: 0.1, actionLocalCsis: 0, intenseLocalCsis: 10 },
         advancedSettings: { forceCalcInt: true }, actionWhiteListArr: [] }
     const update = evaluate('return ({' + section(source, '    update(eqMessage, time, isFirst = false){', '    handleActions(') + '}).update', {
-        settingsStore, travelTimes, calcDistanceKm: () => 100,
-        calcReachTime: (table, isPWave, depth, distance) => {
-            calls.push(['reach', depth]); return math.calcReachTime(table, isPWave, depth, distance)
+        settingsStore, calcDistanceKm: () => 100,
+        calcReachTime: (isPWave, depth, distance) => {
+            calls.push(['reach', depth]); return math.calcReachTime(isPWave, depth, distance)
         },
         calcCsisLevel: (magnitude, depth, distance) => {
             calls.push(['intensity', magnitude, depth]); return math.calcCsisLevel(magnitude, depth, distance)
         },
         setTimeout: () => 1, clearTimeout() {},
     })
-    const event = { eqMessage: {}, isValidUserLatLng: true, userLatLng: [36, 140], maxRadius1: 2000,
+    const event = { eqMessage: {}, isValidUserLatLng: true, userLatLng: [36, 140],
         mute: true, shouldAction: false, drawWaves() {}, setMark() {}, setView() {} }
     for(const [index, [magnitude, depth]] of [[null, null], [5, 30], [null, null]].entries()) {
         calls.length = 0
@@ -187,9 +187,9 @@ test('local shindo falls back to unknown after a magnitude update but preserves 
     const settingsStore = { mainSettings: { actionMag: 0, actionLocalShindo: 0, intenseLocalShindo: 9 },
         advancedSettings: { forceCalcInt: true }, actionWhiteListArr: [] }
     const update = evaluate('return ({' + section(source, '    update(eqMessage, time, isFirst = false){', '    handleActions(') + '}).update', {
-        ...math, settingsStore, travelTimes, calcDistanceKm: () => 100, setTimeout: () => 1, clearTimeout() {},
+        ...math, settingsStore, calcDistanceKm: () => 100, setTimeout: () => 1, clearTimeout() {},
     })
-    const event = { eqMessage: {}, isValidUserLatLng: true, userLatLng: [36, 140], maxRadius1: 2000,
+    const event = { eqMessage: {}, isValidUserLatLng: true, userLatLng: [36, 140],
         nearestJmaLoc: { location: [36, 140], arv: 1, sect: 'test' },
         mute: true, drawWaves() {}, setMark() {}, setView() {} }
     for(const [index, [magnitude, warnArea, expected]] of [

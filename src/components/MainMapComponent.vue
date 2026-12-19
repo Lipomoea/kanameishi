@@ -322,23 +322,33 @@
                         KMA-PEWS: {{ kmaUpdateTime }} (UTC+9)
                     </div>
                 </div>
-                <div class="int-list" v-if="settingsStore.mainSettings.displayAreaIntensities">
-                    <div class="csis-list" v-show="displayIntensityLists.csisList.length">
-                        <div class="row" v-for="(item, index) of displayIntensityLists.csisList" :key="index">
-                            <ScrollingText class="name" :text="item.name" />
-                            <div class="int" :class="setClassName(item.intensity, false)">
-                                <div class="csis" :class="{
-                                    'roman': settingsStore.mainSettings.useRomanCsis,
-                                    'scale-9': item.intensity == '8'
-                                }">{{ formatCsis(item.intensity) }}</div>
+                <div class="right-panels" v-if="graphs.length || settingsStore.mainSettings.displayAreaIntensities">
+                    <div v-if="graphs.length" class="hypocenter-graphs">
+                        <HypocenterTimeDistanceGraph
+                            v-for="graph in graphs"
+                            :key="`${graph.source}-${graph.clusterId}`"
+                            :graph="graph"
+                        />
+                    </div>
+                    <div class="int-list" v-if="settingsStore.mainSettings.displayAreaIntensities &&
+                        (displayIntensityLists.csisList.length || displayIntensityLists.shindoList.length)">
+                        <div class="csis-list" v-show="displayIntensityLists.csisList.length">
+                            <div class="row" v-for="(item, index) of displayIntensityLists.csisList" :key="index">
+                                <ScrollingText class="name" :text="item.name" />
+                                <div class="int" :class="setClassName(item.intensity, false)">
+                                    <div class="csis" :class="{
+                                        'roman': settingsStore.mainSettings.useRomanCsis,
+                                        'scale-9': item.intensity == '8'
+                                    }">{{ formatCsis(item.intensity) }}</div>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div class="shindo-list" v-show="displayIntensityLists.shindoList.length">
-                        <div class="row" v-for="(item, index) of displayIntensityLists.shindoList" :key="index">
-                            <ScrollingText class="name" :text="item.name" />
-                            <div class="int" :class="setClassName(item.intensity, true)">
-                                <div class="shindo">{{ item.intensity }}</div>
+                        <div class="shindo-list" v-show="displayIntensityLists.shindoList.length">
+                            <div class="row" v-for="(item, index) of displayIntensityLists.shindoList" :key="index">
+                                <ScrollingText class="name" :text="item.name" />
+                                <div class="int" :class="setClassName(item.intensity, true)">
+                                    <div class="shindo">{{ item.intensity }}</div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -409,7 +419,7 @@ import { initMapZoom, destroyMapZoom, isMapZooming, requestMapDraw, cancelMapDra
 import EqlistComponent from './EqlistComponent.vue';
 import SettingsComponent from './SettingsComponent.vue';
 import ScrollingText from './components/ScrollingText.vue';
-import { calcPassedTime, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, msToTime, stampToTime, systemTimeZone } from '@/utils/Utils';
+import { calcDistanceKm, calcPassedTime, setClassName, getShindoRank, classNameArray, pointDistToCnArea, pointDistToKrArea, csisArray, shindoArray, calcCsisLevel, calcJmaShindoLevel, formatTimeZone, simplifyTopoJson, formatCsis, csisRomanArray, formatShindo, msToTime, stampToTime, systemTimeZone } from '@/utils/Utils';
 import { topojsonUrls } from '@/utils/Urls';
 import { jmaSeisIntLoc } from '@/utils/JmaSeisIntLoc';
 import { jmaAreaOrder } from '@/utils/JmaAreaOrder';
@@ -422,6 +432,8 @@ import { feature } from 'topojson-client';
 import { cnCityLabels, cnProvinceLabels, jpPrefLabels } from '@/utils/Labels';
 import terminator from '@joergdietrich/leaflet.terminator';
 import StatusComponent from './StatusComponent.vue';
+import HypocenterTimeDistanceGraph from './components/HypocenterTimeDistanceGraph.vue';
+import { useHypocenterGraphs } from '@/features/stations/HypocenterGraphs';
 
 const gqQualityLabels = ['S', 'A', 'B', 'C', 'D', 'E', 'F']
 const style = window.getComputedStyle(document.body)
@@ -431,6 +443,8 @@ classNameArray.forEach(color => tsunamiColors[color] = style.getPropertyValue(`-
 const statusStore = useStatusStore()
 const settingsStore = useSettingsStore()
 const accessStore = useAccessStore()
+const { graphs, update: updateGraphs, clear: clearGraphs } = useHypocenterGraphs(settingsStore, calcDistanceKm)
+provide('hypocenterGraphs', { update: updateGraphs, clear: clearGraphs })
 const timeStore = useTimeStore()
 const currentTimeText = computed(() => stampToTime(timeStore.currentTimeStamp, systemTimeZone))
 const pageRunningTimeText = computed(() => msToTime(timeStore.pageRunningTime))
@@ -2210,18 +2224,28 @@ onUnmounted(() => {
                     color: yellow;
                 }
             }
-            .int-list{
+            .right-panels{
                 position: absolute;
                 right: 1px;
                 top: 236px;
+                bottom: 44px;
                 z-index: 599;
+                display: flex;
+                gap: 6px;
+                user-select: none;
+                pointer-events: none;
+            }
+            .hypocenter-graphs{
+                display: flex;
+                flex-direction: column-reverse;
+                gap: 6px;
+                overflow: hidden;
+            }
+            .int-list{
                 display: flex;
                 flex-direction: column;
                 justify-content: center;
                 gap: 10px;
-                height: calc(100% - 280px);
-                user-select: none;
-                pointer-events: none;
                 .csis-list,.shindo-list{
                     display: flex;
                     flex-direction: column;
@@ -2302,7 +2326,7 @@ onUnmounted(() => {
                 background-color: #ffffff9f;
                 backdrop-filter: blur(4px);
             }
-            .menu, .bottom-right, .int-list{
+            .menu, .bottom-right, .right-panels{
                 transform: translateX(calc(0px - var(--drawer-offset)));
                 transition: transform var(--drawer-duration) var(--drawer-easing);
             }

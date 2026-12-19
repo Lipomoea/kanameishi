@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { stationLevelColor } from '@/features/stations/StationColors';
 import { isMapZooming } from '@/features/map/MapZoomController';
 import 'leaflet/dist/leaflet.css';
 import { compareFloat, getCsisLevelFromCsis, getLevelFromInstShindo, getMmiFromKmaLevel, getShindoFromChar, getShindoFromInstShindo, getShindoFromLevel, intScale, shindoScale, formatShindo, getShindoRank } from '@/utils/Utils';
@@ -56,30 +57,6 @@ export const intIconUrls = {
     '10': int10,
     '11': int11,
     '12': int12,
-}
-
-const colorBand = {
-    nied: [
-        '#0003cf', 
-        '#0014da', '#0037f0', '#006cdc', '#00b3a2', '#12dc72', 
-        '#31f049', '#64fb2a', '#9dfe17', '#ccff09', '#ebff03', 
-        '#fff500', '#ffe500', '#ffca00', '#ffa600', '#ff7e00', 
-        '#ff5900', '#fd3500', '#f81100', '#e50000', '#bd0000'
-    ],
-    srev: [
-        '#ffffff00', 
-        '#ffffff11', '#ffffff33', '#ffffff66', '#ffffffaa', '#ffffffff', 
-        '#31f049', '#64fb2a', '#9dfe17', '#ccff09', '#ebff03', 
-        '#fff500', '#ffe500', '#ffca00', '#ffa600', '#ff7e00', 
-        '#ff5900', '#fd3500', '#f81100', '#e50000', '#bd0000'
-    ],
-    mix: [
-        '#0003cf00', 
-        '#0014da11', '#0037f033', '#006cdc66', '#00b3a2aa', '#12dc72ff', 
-        '#31f049', '#64fb2a', '#9dfe17', '#ccff09', '#ebff03', 
-        '#fff500', '#ffe500', '#ffca00', '#ffa600', '#ff7e00', 
-        '#ff5900', '#fd3500', '#f81100', '#e50000', '#bd0000'
-    ]
 }
 
 const kmaColorBand = {
@@ -157,38 +134,9 @@ let settingsStore
 export const abnormalNiedStations = {}
 
 const getNiedColorRadius = (level, zoom) => {
-    const style = settingsStore.mainSettings.displaySeisNet.style
-    let color, radius
-    switch(style) {
-        case 'nied':
-            if(level < 0 || level >= colorBand.nied.length){
-                if(settingsStore.mainSettings.displaySeisNet.hideNoData) color = '#cfcfcf00'
-                else color = '#cfcfcf'
-            }
-            else{
-                color = colorBand.nied[level]
-            }
-            radius = (level <= 5 ? 2 : 2.5) * 1.8 ** (Math.min(Math.max(zoom, 4), 10) / 2 - 3)
-            break
-        case 'srev':
-            if(level < 0 || level >= colorBand.srev.length){
-                color = colorBand.srev[0]
-            }
-            else{
-                color = colorBand.srev[level]
-            }
-            radius = 2.5 * 1.8 ** (Math.min(Math.max(zoom, 4), 10) / 2 - 3)
-            break
-        case 'mix':
-            if(level < 0 || level >= colorBand.mix.length){
-                color = colorBand.mix[0]
-            }
-            else{
-                color = colorBand.mix[level]
-            }
-            radius = 2.5 * 1.8 ** (Math.min(Math.max(zoom, 4), 10) / 2 - 3)
-            break
-    }
+    const { style, hideNoData } = settingsStore.mainSettings.displaySeisNet
+    const color = stationLevelColor(level, style, hideNoData)
+    const radius = (style === 'nied' && level <= 5 ? 2 : 2.5) * 1.8 ** (Math.min(Math.max(zoom, 4), 10) / 2 - 3)
     return { color, radius }
 }
 const getKmaColorRadius = (holdLevel, zoom) => {

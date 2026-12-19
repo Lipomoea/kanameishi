@@ -65,7 +65,6 @@ const math = [
     'const dayjs = globalThis.__perfDayjs;',
     section(utils, 'const EARTH_RADIUS_KM', 'export const formatNumber'),
     section(utils, 'export const timeToStamp', 'export const convertCompactTimeString'),
-    section(utils, 'export const calcWaveDistance', 'export const extractNumbers'),
     section(utils, 'export const exactRound', 'export const getCoordByDistanceBearing'),
     section(utils, 'export const getShindoFromChar', 'const palertPgaThresholds')
 ].join('\n')

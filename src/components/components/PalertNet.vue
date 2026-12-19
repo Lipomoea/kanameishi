@@ -11,14 +11,15 @@ import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/featur
 import { useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
 import { iconUrls } from '@/utils/Urls';
-import { calcDistanceKm, calcBearingDeg, calcWaveDistance, compareFloat, focusWindow, getPalertLevelFromPgaPgv, getShindoFromLevel, playSound, sendMyNotification, stampToTime } from '@/utils/Utils';
+import { calcDistanceKm, calcBearingDeg, compareFloat, focusWindow, getPalertLevelFromPgaPgv, getShindoFromLevel, playSound, sendMyNotification, stampToTime } from '@/utils/Utils';
 import L from 'leaflet';
 import { requestMapDraw, cancelMapDraw, isMapZooming } from '@/features/map/MapZoomController';
 import 'leaflet/dist/leaflet.css';
 import { PalertStation, simpleIcon } from '@/classes/StationClasses';
 import { TaiwanGridCanvasLayer } from '@/classes/GridCanvasLayer';
 import { useTimeStore } from '@/stores/time';
-import travelTimes from '@/utils/TravelTimes';
+import { calcWaveDistance } from '@/utils/WaveTravel';
+import { summarizePicks } from '@/features/stations/HypocenterGraphs';
 import infHypoIconUrl from '@/assets/icon/hypocenter/infHypo.svg';
 
 const statusStore = useStatusStore()
@@ -70,6 +71,7 @@ const palertPeriodMaxShindo = inject('palertPeriodMaxShindo')
 const palertPeriodBarClass = inject('palertPeriodBarClass')
 const handleTempEqlists = inject('handleTempEqlists')
 const setView = inject('setView')
+const hypocenterGraphs = inject('hypocenterGraphs')
 const getVisibleMapSize = inject('getVisibleMapSize')
 const isDrawerOpen = inject('isDrawerOpen')
 const activeEewList = inject('activeEewList')
@@ -298,6 +300,7 @@ const clearInferredHypocenters = () => {
     inferredHypocenterLayers?.clearLayers()
     inferredHypocenterLabelLayers = []
     statusStore.isActive.palertInfHypo = false
+    hypocenterGraphs.clear('palert')
 }
 const destroyInferredHypocenterLayers = () => {
     inferredHypocenterMap?.off('zoomend moveend', layoutInferredHypocenterLabels)
@@ -330,17 +333,14 @@ const renderInferredHypocenters = results => {
     setView()
 }
 const drawInferredHypocenters = visible => {
+    const graphs = hypocenterGraphs.update('palert', visible)
     inferredHypocenterLayers.clearLayers()
     inferredHypocenterLabelLayers = []
     for(const result of visible) {
         const { lat, lng, depth } = result.hypocenter
         const latLng = [lat, lng]
-        const pickResults = Array.isArray(result.pickResults) ? result.pickResults : []
-        const waveCounts = pickResults.reduce((counts, pickResult) => {
-            const wave = getPickDisplayWave(pickResult)
-            if(wave) counts[wave] = (counts[wave] || 0) + 1
-            return counts
-        }, {})
+        const waveCounts = graphs?.get(result.clusterId)?.counts ??
+            (settingsStore.effectivePalertHypoInfTextInfo === 2 ? summarizePicks(result).counts : null)
         const clusterStationCount = result.clusterStationCount ?? result.effectiveStationCount ?? 0
         const originTimeTst = Number.isFinite(result.originStamp) ? stampToTime(result.originStamp, 8) : '-'
         createInferredWaveLayers(latLng, result)
@@ -360,19 +360,13 @@ const createInferredWaveLayers = (latLng, result) => {
     const passedTime = (frameStamp - result.originStamp) / 1000
     if(!Number.isFinite(frameStamp) || !Number.isFinite(result.originStamp) || !(passedTime >= 0)) return
     for(const isPWave of [true, false]) {
-        let wave = calcWaveDistance(travelTimes.jma2001, isPWave, result.hypocenter.depth, passedTime)
-        if(wave.radius > 2000) wave = calcWaveDistance(travelTimes.jb, isPWave, result.hypocenter.depth, passedTime)
+        const wave = calcWaveDistance(isPWave, result.hypocenter.depth, passedTime)
         if(!Number.isFinite(wave.radius) || wave.radius <= 0) continue
         L.circle(latLng, {
             radius: wave.radius * 1000, color: isPWave ? 'white' : 'var(--swave-orange)',
             weight: 2, opacity: 1, fill: false, dashArray: '8 8', interactive: false, pane: 'wavePane'
         }).addTo(inferredHypocenterLayers)
     }
-}
-const getPickDisplayWave = pickResult => {
-    if(pickResult.excludedReason === 'duplicate-phase') return 'D'
-    if(pickResult.weight > 0 || pickResult.wave === 'O' || pickResult.wave === 'L') return pickResult.wave
-    return null
 }
 const getFilterStageText = result => {
     const inferenceLevels = Array.isArray(result.inferenceFilterStageLevels) && result.inferenceFilterStageLevels.length > 0

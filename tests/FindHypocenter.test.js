@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { selectTravelTimeTable } from '../src/utils/WaveTravel.js'
 
 // Use fixed travel-time residuals so these tests exercise association independently of fitting.
 const source = name => readFileSync(new URL(`../src/classes/${name}.js`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export ', '')
-const { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile } = new Function('calcLngDiff', `
+const { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile } = new Function('calcLngDiff', 'selectTravelTimeTable', `
     ${source('FindHypocenter')}
     ${source('NiedHypocenterProfile')}
     ${source('PalertHypocenterProfile')}
     return { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile }
-`)((a, b) => Math.abs(a - b))
+`)((a, b) => Math.abs(a - b), selectTravelTimeTable)
 
 function setup(profile, neighbors = []) {
     const id = n => profile === niedHypocenterProfile ? n : String(n)
@@ -105,6 +106,22 @@ for(const [name, profile] of [['NIED', niedHypocenterProfile], ['P-Alert', paler
         addCluster(26, solution(0, { 1: 0, 2: 9000 }), solution(0, { 1: 9000, 2: 0 }))
         const consistent = addCluster(29, solution(9000), solution(1700))
         assert.equal(assign(), consistent)
+    })
+
+    test(`${name} both merge paths preserve the base ID without consuming new IDs`, () => {
+        const { finder, addCluster, pick } = setup(profile)
+        const first = addCluster(1, solution(0), null, 5)
+        const base = addCluster(2, solution(0), null, 6)
+        const merged = finder.mergeAdjacentClusters(pick(1197), [first, base], true)
+        assert.equal(merged.id, base.id)
+        const other = addCluster(3, solution(0))
+        assert.equal(other.id, 3)
+        merged.result = solution(0)
+        finder.canMergeClusterResults = () => true
+        finder.refreshClusterResults = () => {}
+        finder.mergeCloseClusters()
+        assert.deepEqual(finder.clusters.map(cluster => cluster.id), [base.id])
+        assert.equal(finder.createCluster([]).id, 4)
     })
 
     test(`${name} a failed branch can seed the next search but cannot attract picks`, () => {

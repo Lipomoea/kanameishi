@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
+import { summarizePicks, useHypocenterGraphs } from '../src/features/stations/HypocenterGraphs.js'
 import * as mapZoom from '../src/features/map/MapZoomController.js'
 import { createInferenceLayers, createZoomMap } from './fixtures/MapZoom.js'
 
@@ -24,7 +25,9 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
             onShake: {},
         },
     })
+    const hypocenterGraphs = scope.run(() => useHypocenterGraphs(settings, () => 10))
     const provided = {
+        hypocenterGraphs,
         niedUpdateTime: ref('1970-01-01 09:00:00'), niedMaxShindo: ref('?'),
         niedPeriodMaxShindo: ref('?'), niedPeriodBarClass: ref('gray'), activeEewList: ref([]),
         setView() {}, handleTempEqlists() {},
@@ -60,7 +63,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         setGrids() {}
     }
     const dependencies = {
-        ...mapZoom,
+        ...mapZoom, summarizePicks,
         ref, reactive, computed, watch, StationFrameQueue,
         componentUrl: new URL('../src/components/components/NiedNet.vue', import.meta.url).href,
         onMounted: callback => mounted.push(callback),
@@ -145,8 +148,10 @@ test('NIED activity changes immediately while only the latest inferred marker dr
     app.status.map = app.map
     app.settings.mainSettings.displaySeisNet.niedHypoInf = true
     app.settings.effectiveNiedHypoInfTextInfo = 0
+    app.settings.effectiveNiedHypoInfShowGraph = true
+    const graphs = app.provided.hypocenterGraphs.graphs
     await nextTick()
-    const render = lat => app.renderInferredHypocenters([{ score: 1, hypocenter: { lat, lng: 139 } }])
+    const render = lat => app.renderInferredHypocenters([{ clusterId: lat, updates: 1, score: 1, hypocenter: { depth: 10, lat, lng: 139 } }])
     app.map.fire('zoomstart')
     render(34)
     render(35)
@@ -155,10 +160,12 @@ test('NIED activity changes immediately while only the latest inferred marker dr
     app.map.fire('zoomend')
     await Promise.resolve()
     assert.deepEqual(app.markers, [[35, 139]])
+    assert.deepEqual(graphs.value.map(graph => graph.clusterId), [35])
     app.map.fire('zoomstart')
     render(36)
     app.renderInferredHypocenters([])
     assert.equal(app.status.isActive.niedInfHypo, false)
+    assert.deepEqual(graphs.value, [])
     assert.deepEqual(app.markers, [])
     app.map.fire('zoomend')
     await Promise.resolve()

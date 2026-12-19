@@ -1,7 +1,6 @@
-import travelTimes from '@/utils/TravelTimes'
+import { selectTravelTimeTable } from '@/utils/WaveTravel'
 
 const minResidualThreshold = 5000
-const nearTravelTimeMaxDistance = 2000
 
 // Treat the profile as fixed for the lifetime of a finder and its caches.
 export const niedHypocenterProfile = {
@@ -101,9 +100,7 @@ export const niedHypocenterProfile = {
         return pick.maxAscend >= 3 && pick.maxLevel >= 5
     },
 
-    selectTravelTimeTable(distance) {
-        return distance <= nearTravelTimeMaxDistance ? travelTimes.jma2001 : travelTimes.jb
-    },
+    selectTravelTimeTable,
 
     calcQualityScore(score, effectiveCount) {
         return 3.8 + Math.sqrt(effectiveCount / 10) * 0.2 - score * 5 / 3

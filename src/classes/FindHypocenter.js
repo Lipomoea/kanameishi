@@ -1,4 +1,5 @@
-import { calcDistanceKm, calcLngDiff, calcReachTime, exactRound } from '@/utils/Utils'
+import { calcDistanceKm, calcLngDiff, exactRound } from '@/utils/Utils'
+import { calcReachTimeByTable } from '@/utils/WaveTravel'
 
 const sortedInactiveStationsCacheKey = Symbol('sortedInactiveStations')
 const searchContextCacheKey = Symbol('searchContext')
@@ -259,9 +260,9 @@ export class FindHypocenter {
         }
     }
 
-    createCluster(picks, initialHypocenter = null, markUpdated = false) {
+    createCluster(picks, initialHypocenter = null, markUpdated = false, inheritedId = null) {
         const cluster = {
-            id: this.nextClusterId++,
+            id: inheritedId ?? this.nextClusterId++,
             picks: [],
             dirty: true,
             result: null,
@@ -330,7 +331,7 @@ export class FindHypocenter {
             picks.push(...cluster.picks)
             this.removeCluster(cluster)
         })
-        const mergedCluster = this.createCluster(picks, initialHypocenter, false)
+        const mergedCluster = this.createCluster(picks, initialHypocenter, false, baseCluster.id)
         mergedCluster.updates = baseCluster.updates
         mergedCluster.reportNum = baseCluster.reportNum
         mergedCluster.reportHypocenter = baseCluster.reportHypocenter ? { ...baseCluster.reportHypocenter } : null
@@ -834,7 +835,7 @@ export class FindHypocenter {
                         const initialHypocenter = this.getClusterInitialHypocenter(baseCluster)
                         this.removeCluster(cluster1)
                         this.removeCluster(cluster2)
-                        const mergedCluster = this.createCluster(picks, initialHypocenter, false)
+                        const mergedCluster = this.createCluster(picks, initialHypocenter, false, baseCluster.id)
                         mergedCluster.updates = baseCluster.updates
                         mergedCluster.reportNum = baseCluster.reportNum
                         mergedCluster.reportHypocenter = baseCluster.reportHypocenter ? { ...baseCluster.reportHypocenter } : null
@@ -1686,7 +1687,7 @@ export class FindHypocenter {
         const cacheEntry = this.getOptionCacheEntry(pick, hypocenter, optionCache)
         if(!cacheEntry[wave]) {
             const travel = cacheEntry.travel ?? cacheEntry
-            const reachTime = travel[`${wave}ReachTime`] ??= calcReachTime(
+            const reachTime = travel[`${wave}ReachTime`] ??= calcReachTimeByTable(
                 travel.travelTime,
                 wave == 'P',
                 travel.depth,
