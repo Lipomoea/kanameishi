@@ -53,15 +53,12 @@ const maxDistance = computed(() => {
 
 const originStamp = computed(() => Number.isFinite(props.result.originStamp) ? props.result.originStamp : null)
 const maxTime = computed(() => {
+    if(originStamp.value == null) return 1
     const relativeTimes = detectedStations.value
-        .map(station => originStamp.value == null ? 0 : (station.triggerStamp - originStamp.value) / 1000)
-        .filter(Number.isFinite)
-    const detectedMax = relativeTimes.length ? Math.max(0, ...relativeTimes) : 0
-    const travelMax = [true, false].reduce((maximum, isPWave) => {
-        const time = calcReachTime(travelTimes.jma2001, isPWave, props.result.hypocenter?.depth ?? 0, maxDistance.value)
-        return Number.isFinite(time) ? Math.max(maximum, time) : maximum
-    }, 0)
-    return Math.max(detectedMax, travelMax, 1)
+        .map(station => station.triggerStamp - originStamp.value)
+        .filter(relativeTime => Number.isFinite(relativeTime))
+        .map(relativeTime => relativeTime / 1000)
+    return relativeTimes.length ? Math.max(1, ...relativeTimes.map(time => Math.max(0, time))) : 1
 })
 
 const xFor = distance => plot.left + (distance / maxDistance.value) * plot.width
@@ -93,11 +90,13 @@ const intensityColor = level => {
 }
 
 const stationPoints = computed(() => detectedStations.value.map(station => {
-    const elapsed = originStamp.value == null ? 0 : (station.triggerStamp - originStamp.value) / 1000
+    const elapsed = originStamp.value != null && Number.isFinite(station.triggerStamp)
+        ? (station.triggerStamp - originStamp.value) / 1000
+        : 0
     return {
         ...station,
         x: xFor(station.distance),
-        y: yFor(Math.max(0, Number.isFinite(elapsed) ? elapsed : 0)),
+        y: yFor(Math.max(0, elapsed)),
         color: intensityColor(station.maxLevel)
     }
 }))
