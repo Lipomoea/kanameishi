@@ -6,7 +6,8 @@ export const summarizePicks = (result, calcDistanceKm) => {
     const points = calcDistanceKm ? [] : null
     const { lat, lng, depth } = result.hypocenter
     let maxDistance = 1, minTime = 0, maxTime = 1
-    for(const item of result.pickResults ?? []) {
+    const picks = result.pickResults ?? []
+    for(const item of picks) {
         const wave = item.excludedReason === 'duplicate-phase' ? 'D' : item.wave
         const used = item.weight > 0 && (wave === 'P' || wave === 'S')
         if(used || wave === 'O' || wave === 'D') counts[wave]++
@@ -23,7 +24,7 @@ export const summarizePicks = (result, calcDistanceKm) => {
     if(!points) return { counts }
     maxDistance = Math.ceil(maxDistance / 10) * 10
     maxTime = Math.ceil(Math.max(maxTime, calcReachTime(false, depth, maxDistance)) / 5) * 5
-    return { counts, points, depth, maxDistance, minTime: Math.floor(minTime), maxTime }
+    return { total: picks.length, counts, points, lat, lng, depth, maxDistance, minTime: Math.floor(minTime), maxTime }
 }
 
 export const useHypocenterGraphs = (settings, calcDistanceKm) => {
@@ -47,11 +48,11 @@ export const useHypocenterGraphs = (settings, calcDistanceKm) => {
         const previous = graphs.value
         const current = new Map()
         for(const result of results) {
-            const { clusterId, updates } = result
+            const { clusterId, updates, rmse } = result
             const existing = previous.find(graph => graph.source === source && graph.clusterId === clusterId)
-            const graph = existing && existing.updates === updates
+            const graph = existing && existing.updates === updates && existing.rmse === rmse
                 ? existing
-                : { source, clusterId, updates, ...summarizePicks(result, calcDistanceKm) }
+                : { source, clusterId, updates, rmse, ...summarizePicks(result, calcDistanceKm) }
             current.set(clusterId, graph)
         }
         const ordered = []

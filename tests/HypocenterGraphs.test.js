@@ -60,6 +60,8 @@ test('all picks retain their peak level, negative time and final epicentral dist
         assert.deepEqual(station, [35, 140])
         return 91
     })
+    assert.equal(graph.total, 5)
+    assert.deepEqual([graph.lat, graph.lng, graph.depth], [35, 139, 10])
     assert.deepEqual(graph.counts, { P: 1, S: 1, O: 1, D: 1 })
     assert.deepEqual(summarizePicks(event), { counts: graph.counts })
     assert.deepEqual(graph.points.map(point => point.level), [6, 10, 3, 5, 12])
@@ -94,6 +96,18 @@ test('graphs follow first appearance across sources and merges, with independent
     assert.deepEqual(order(), ['palert1'])
     clear('palert')
     assert.deepEqual(order(), [])
+})
+
+test('graphs keep the latest solver RMSE for each network, including zero', context => {
+    const scope = effectScope()
+    context.after(() => scope.stop())
+    const settings = { effectiveNiedHypoInfShowGraph: true, effectivePalertHypoInfShowGraph: true }
+    const { graphs, update } = scope.run(() => useHypocenterGraphs(settings, () => 0))
+    update('nied', [{ ...result(1), rmse: 0.123 }])
+    update('palert', [{ ...result(1), rmse: 1.25 }])
+    assert.deepEqual(graphs.value.map(graph => graph.rmse), [0.123, 1.25])
+    update('nied', [{ ...result(1), rmse: 0 }])
+    assert.deepEqual(graphs.value.map(graph => graph.rmse), [0, 1.25])
 })
 
 test('network and graph colors follow the station palette and missing data settings', () => {

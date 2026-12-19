@@ -1,9 +1,14 @@
 <template>
     <div class="hypocenter-graph">
-        <div class="graph-title">{{ graph.source === 'nied' ? 'NIED' : 'P-Alert' }} #{{ graph.clusterId }}</div>
+        <div class="graph-title">
+            {{ graph.source === 'nied' ? 'NIED' : 'P-Alert' }} #{{ graph.clusterId }}
+            <span class="graph-location">({{ graph.lat.toFixed(1) }} , {{ graph.lng.toFixed(1) }} , {{ graph.depth.toFixed(0) }})</span>
+        </div>
         <div class="graph-counts">
+            <span>T {{ graph.total }}</span>
             <span v-for="phase in ['P', 'S', 'O', 'D']" :key="phase">{{ phase }} {{ graph.counts[phase] }}</span>
         </div>
+        <div class="graph-rmse">RMSE {{ Number.isFinite(graph.rmse) ? graph.rmse.toFixed(2) + ' s' : '—' }}</div>
         <canvas ref="canvas" role="img" aria-label="震源走时图，白线为 P 波，橙线为 S 波，实心点表示参与拟合的触发记录，空心点表示未参与拟合的触发记录"></canvas>
     </div>
 </template>
@@ -105,15 +110,26 @@ onBeforeUnmount(() => {
     flex-direction: column;
     box-sizing: border-box;
     width: 216px;
-    height: 180px;
-    min-height: 80px;
+    height: 198px;
+    min-height: 98px;
     padding: 8px 12px 6px;
     border-radius: 10px;
     background: rgba(48, 52, 58, .76);
     color: #fff;
     font-variant-numeric: tabular-nums;
 }
-.graph-title { font-weight: 600; font-size: 15px; line-height: 19px; }
-.graph-counts { display: flex; justify-content: space-between; font-size: 12px; line-height: 18px; }
+.graph-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 4px;
+    font-weight: 600;
+    font-size: 15px;
+    line-height: 19px;
+}
+.graph-location { margin-left: auto; font-weight: 400; font-size: 12px; word-spacing: -0.5px; white-space: nowrap; }
+.graph-counts, .graph-rmse { font-size: 12px; line-height: 18px; }
+.graph-counts { display: flex; justify-content: space-between; }
+.graph-rmse { text-align: left; }
 canvas { width: 100%; flex: 1 1 0; min-height: 0; margin-top: 5px; }
 </style>
