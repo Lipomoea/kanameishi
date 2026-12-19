@@ -58,7 +58,7 @@ export const intIconUrls = {
     '12': int12,
 }
 
-const colorBand = {
+export const colorBand = {
     nied: [
         '#0003cf', 
         '#0014da', '#0037f0', '#006cdc', '#00b3a2', '#12dc72', 

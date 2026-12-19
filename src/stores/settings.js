@@ -40,6 +40,7 @@ const createDefaultSettings = () => {
                 niedHypoInf: false,
                 niedHypoInfAlwaysOn: false,
                 niedHypoInfTextInfo: 0,
+                niedHypoInfShowTimeDistanceGraph: false,
                 kmaNet: false,
                 kmaSensitivity: 1,
                 kmaIntHold: 1,

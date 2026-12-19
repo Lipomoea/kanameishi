@@ -201,6 +201,10 @@
                                     <el-option label="详细" :value="2" v-show="accessStore.canUse('advancedHypoInf')" />
                                 </el-select>
                             </div>
+                            <div class="switch-full pl-8">
+                                <span>显示震源推算图表</span>
+                                <el-switch v-model="settingsStore.mainSettings.displaySeisNet.niedHypoInfShowTimeDistanceGraph" :disabled="!settingsStore.mainSettings.displaySeisNet.niedNet || !settingsStore.mainSettings.displaySeisNet.niedHypoInf" />
+                            </div>
                         </div>
                         <div class="w-full">
                             <div class="switch-full">

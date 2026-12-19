@@ -229,6 +229,9 @@ export const useStatusStore = defineStore('statusStore', {
         },
         sourceRoutes: {},
         enabledSource: [],
+        inferredHypocenterResults: {
+            nied: [],
+        },
         isNiedUpdating: false,
         seisNetReplayDelay: 0, // Minutes behind realtime; only retained for the current session.
         eqMessage: {

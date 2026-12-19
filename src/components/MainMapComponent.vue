@@ -322,23 +322,42 @@
                         KMA-PEWS: {{ kmaUpdateTime }} (UTC+9)
                     </div>
                 </div>
-                <div class="int-list" v-if="settingsStore.mainSettings.displayAreaIntensities">
-                    <div class="csis-list" v-show="displayIntensityLists.csisList.length">
-                        <div class="row" v-for="(item, index) of displayIntensityLists.csisList" :key="index">
-                            <ScrollingText class="name" :text="item.name" />
-                            <div class="int" :class="setClassName(item.intensity, false)">
-                                <div class="csis" :class="{
-                                    'roman': settingsStore.mainSettings.useRomanCsis,
-                                    'scale-9': item.intensity == '8'
-                                }">{{ formatCsis(item.intensity) }}</div>
+                <div
+                    v-if="settingsStore.mainSettings.displayAreaIntensities ||
+                        (settingsStore.mainSettings.displaySeisNet.niedHypoInfShowTimeDistanceGraph &&
+                        statusStore.inferredHypocenterResults.nied.length)"
+                    class="bottom-right-panels"
+                >
+                    <div
+                        v-if="settingsStore.mainSettings.displaySeisNet.niedHypoInfShowTimeDistanceGraph &&
+                            statusStore.inferredHypocenterResults.nied.length"
+                        class="hypocenter-graphs"
+                    >
+                        <HypocenterTimeDistanceGraph
+                            v-for="(result, index) in statusStore.inferredHypocenterResults.nied"
+                            :key="`${result.clusterId ?? index}-${result.updates ?? 0}`"
+                            :result="result"
+                            source="nied"
+                        />
+                    </div>
+                    <div class="int-list" v-if="settingsStore.mainSettings.displayAreaIntensities">
+                        <div class="csis-list" v-show="displayIntensityLists.csisList.length">
+                            <div class="row" v-for="(item, index) of displayIntensityLists.csisList" :key="index">
+                                <ScrollingText class="name" :text="item.name" />
+                                <div class="int" :class="setClassName(item.intensity, false)">
+                                    <div class="csis" :class="{
+                                        'roman': settingsStore.mainSettings.useRomanCsis,
+                                        'scale-9': item.intensity == '8'
+                                    }">{{ formatCsis(item.intensity) }}</div>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div class="shindo-list" v-show="displayIntensityLists.shindoList.length">
-                        <div class="row" v-for="(item, index) of displayIntensityLists.shindoList" :key="index">
-                            <ScrollingText class="name" :text="item.name" />
-                            <div class="int" :class="setClassName(item.intensity, true)">
-                                <div class="shindo">{{ item.intensity }}</div>
+                        <div class="shindo-list" v-show="displayIntensityLists.shindoList.length">
+                            <div class="row" v-for="(item, index) of displayIntensityLists.shindoList" :key="index">
+                                <ScrollingText class="name" :text="item.name" />
+                                <div class="int" :class="setClassName(item.intensity, true)">
+                                    <div class="shindo">{{ item.intensity }}</div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -422,6 +441,7 @@ import { feature } from 'topojson-client';
 import { cnCityLabels, cnProvinceLabels, jpPrefLabels } from '@/utils/Labels';
 import terminator from '@joergdietrich/leaflet.terminator';
 import StatusComponent from './StatusComponent.vue';
+import HypocenterTimeDistanceGraph from './components/HypocenterTimeDistanceGraph.vue';
 
 const gqQualityLabels = ['S', 'A', 'B', 'C', 'D', 'E', 'F']
 const style = window.getComputedStyle(document.body)
@@ -2211,15 +2231,12 @@ onUnmounted(() => {
                 }
             }
             .int-list{
-                position: absolute;
-                right: 1px;
-                top: 236px;
+                position: relative;
                 z-index: 599;
                 display: flex;
                 flex-direction: column;
                 justify-content: center;
                 gap: 10px;
-                height: calc(100% - 280px);
                 user-select: none;
                 pointer-events: none;
                 .csis-list,.shindo-list{
@@ -2266,6 +2283,25 @@ onUnmounted(() => {
                     }
                 }
             }
+            .bottom-right-panels{
+                position: absolute;
+                right: 1px;
+                bottom: 44px;
+                z-index: 599;
+                display: flex;
+                align-items: flex-end;
+                gap: 4px;
+                transform: translateX(calc(0px - var(--drawer-offset)));
+                transition: transform var(--drawer-duration) var(--drawer-easing);
+            }
+            .hypocenter-graphs{
+                position: relative;
+                z-index: 601;
+                display: flex;
+                flex-direction: row;
+                gap: 1px;
+                pointer-events: none;
+            }
             .bottom-right{
                 position: absolute;
                 right: 1px;
@@ -2302,7 +2338,7 @@ onUnmounted(() => {
                 background-color: #ffffff9f;
                 backdrop-filter: blur(4px);
             }
-            .menu, .bottom-right, .int-list{
+            .menu, .bottom-right, .bottom-right-panels{
                 transform: translateX(calc(0px - var(--drawer-offset)));
                 transition: transform var(--drawer-duration) var(--drawer-easing);
             }

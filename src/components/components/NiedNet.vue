@@ -310,6 +310,10 @@ const getHypocenterWorker = () => {
             pendingHypocenterUpdate = null
             return
         }
+        const visibleResults = (results || [])
+            .filter(result => result.hypocenter && Number.isFinite(result.score))
+            .filter(shouldDisplayHypocenterResult)
+        statusStore.inferredHypocenterResults.nied = visibleResults
         renderInferredHypocenters(results || [])
         postPendingHypocenterUpdate()
     }
@@ -597,6 +601,7 @@ const clearInferredHypocenters = () => {
     inferredHypocenterLayers?.clearLayers()
     inferredHypocenterLabelLayers = []
     statusStore.isActive.niedInfHypo = false
+    statusStore.inferredHypocenterResults.nied = []
 }
 const destroyInferredHypocenterLayers = () => {
     inferredHypocenterMap?.off('zoomend moveend', layoutInferredHypocenterLabels)
