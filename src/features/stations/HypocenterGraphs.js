@@ -1,11 +1,13 @@
 import { shallowRef, watch } from 'vue'
-import { calcReachTime } from '../../utils/WaveTravel.js'
+import { calcReachTime, getTravelTimeNodes, selectTravelTimeTable } from '../../utils/WaveTravel.js'
 
-export const summarizePicks = (result, calcDistanceKm) => {
+const nearTable = selectTravelTimeTable(0)
+
+export const summarizePicks = (result, calcDistanceKm, previous) => {
     const counts = { P: 0, S: 0, O: 0, D: 0 }
     const points = calcDistanceKm ? [] : null
     const { lat, lng, depth } = result.hypocenter
-    let maxDistance = 1, minTime = 0, maxTime = 1
+    let maxDistance = 0, minTime = 0, maxTime = 1
     const picks = result.pickResults ?? []
     for(const item of picks) {
         const wave = item.excludedReason === 'duplicate-phase' ? 'D' : item.wave
@@ -22,9 +24,19 @@ export const summarizePicks = (result, calcDistanceKm) => {
         points.push({ distance, time, level: pick.maxLevel, used })
     }
     if(!points) return { counts }
-    maxDistance = Math.ceil(maxDistance / 10) * 10
-    maxTime = Math.ceil(Math.max(maxTime, calcReachTime(false, depth, maxDistance)) / 5) * 5
-    return { total: picks.length, counts, points, lat, lng, depth, maxDistance, minTime: Math.floor(minTime), maxTime }
+    const cached = previous?.depth === depth ? previous : null
+    const table = selectTravelTimeTable(maxDistance)
+    const nearNodes = cached?.nearNodes ?? getTravelTimeNodes(nearTable, depth)
+    const farNodes = cached?.farNodes ?? (table === nearTable ? null : getTravelTimeNodes(table, depth))
+    const { distances, sTimes } = table === nearTable ? nearNodes : farNodes
+    const end = distances.findIndex(distance => distance > 0 && distance >= maxDistance)
+    if(end >= 0) maxDistance = distances[end]
+    const endTime = end >= 0 ? sTimes[end] : calcReachTime(false, depth, maxDistance)
+    maxTime = Math.ceil(Math.max(maxTime, endTime) / 5) * 5
+    return {
+        total: picks.length, counts, points, lat, lng, depth, nearNodes, farNodes,
+        maxDistance, minTime: Math.floor(minTime), maxTime
+    }
 }
 
 export const useHypocenterGraphs = (settings, calcDistanceKm) => {
@@ -52,7 +64,7 @@ export const useHypocenterGraphs = (settings, calcDistanceKm) => {
             const existing = previous.find(graph => graph.source === source && graph.clusterId === clusterId)
             const graph = existing && existing.updates === updates && existing.rmse === rmse
                 ? existing
-                : { source, clusterId, updates, rmse, ...summarizePicks(result, calcDistanceKm) }
+                : { source, clusterId, updates, rmse, ...summarizePicks(result, calcDistanceKm, existing) }
             current.set(clusterId, graph)
         }
         const ordered = []

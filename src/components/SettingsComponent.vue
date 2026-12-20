@@ -106,7 +106,7 @@
                                 </el-select>
                             </div>
                             <div v-if="accessStore.canUse('advancedHypoInf')" class="switch-full pl-8">
-                                <span>显示震源推算图表</span>
+                                <span>显示震源推算残差图</span>
                                 <el-switch
                                     v-model="settingsStore.mainSettings.displaySeisNet.palertHypoInfShowGraph"
                                     :disabled="!settingsStore.mainSettings.displaySeisNet.palertNet || !settingsStore.mainSettings.displaySeisNet.palertHypoInf"
@@ -209,7 +209,7 @@
                                 </el-select>
                             </div>
                             <div v-if="accessStore.canUse('advancedHypoInf')" class="switch-full pl-8">
-                                <span>显示震源推算图表</span>
+                                <span>显示震源推算残差图</span>
                                 <el-switch
                                     v-model="settingsStore.mainSettings.displaySeisNet.niedHypoInfShowGraph"
                                     :disabled="!settingsStore.mainSettings.displaySeisNet.niedNet || !settingsStore.mainSettings.displaySeisNet.niedHypoInf"

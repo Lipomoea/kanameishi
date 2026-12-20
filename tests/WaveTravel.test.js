@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import tables from '../src/utils/TravelTimes.js'
-import { calcReachTime, calcReachTimeByTable, calcWaveDistance, selectTravelTimeTable } from '../src/utils/WaveTravel.js'
+import { calcReachTime, calcReachTimeByTable, calcWaveDistance, getTravelTimeNodes, selectTravelTimeTable } from '../src/utils/WaveTravel.js'
+
+test('depth profiles match both tables at every original distance including both 2000 km endpoints', () => {
+    for(const table of [tables.jma2001, tables.jb]) {
+        for(const depth of [0, 4, 13, 195, 600, 700]) {
+            const { distances, pTimes, sTimes } = getTravelTimeNodes(table, depth)
+            assert.equal(distances, table.distances)
+            for(const [i, distance] of distances.entries()) {
+                assert.ok(Math.abs(pTimes[i] - calcReachTimeByTable(table, true, depth, distance)) < 1e-9)
+                assert.ok(Math.abs(sTimes[i] - calcReachTimeByTable(table, false, depth, distance)) < 1e-9)
+            }
+        }
+    }
+})
 
 for(const isPWave of [true, false]) {
     const phase = isPWave ? 'P' : 'S'

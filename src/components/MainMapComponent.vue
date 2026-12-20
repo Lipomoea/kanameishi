@@ -323,7 +323,7 @@
                     </div>
                 </div>
                 <div class="right-panels" v-if="graphs.length || settingsStore.mainSettings.displayAreaIntensities">
-                    <div v-if="graphs.length" class="hypocenter-graphs">
+                    <div v-show="graphs.length && menuId !== 'eqlists'" class="hypocenter-graphs">
                         <HypocenterTimeDistanceGraph
                             v-for="graph in graphs"
                             :key="`${graph.source}-${graph.clusterId}`"

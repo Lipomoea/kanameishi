@@ -69,8 +69,49 @@ test('all picks retain their peak level, negative time and final epicentral dist
     assert.equal(graph.points[2].time, -0.85)
     assert.equal(graph.points[4].distance, 91)
     assert.equal(graph.minTime, -1)
-    assert.ok(graph.maxTime >= 33 && graph.maxDistance >= 91)
+    assert.ok(graph.maxTime >= 33)
+    assert.equal(graph.maxDistance, 95)
     assert.equal(event.pickResults[4].distance, 50)
+})
+
+test('the distance axis ends at the first positive node covering the farthest pick', () => {
+    const event = result(1)
+    event.pickResults.length = 0
+    assert.equal(summarizePicks(event, () => 0).maxDistance, 2)
+    for(const [distance, expected] of [
+        [0, 2], [2, 2], [11.3, 12], [50, 50], [50.1, 55], [81.2, 85], [136.2, 140],
+        [200, 200], [200.1, 210], [2000, 2000], [2000.1, 2100], [2200, 2200],
+        [10000, 10000], [10001, 10001]
+    ]) {
+        event.pickResults = [{ wave: 'O', weight: 0, distance, pick: { triggerStamp: 11000, maxLevel: 4 } }]
+        assert.equal(summarizePicks(event, () => 0).maxDistance, expected)
+    }
+})
+
+test('graphs reuse depth interpolation across distance changes and load JB only when needed', context => {
+    const scope = effectScope()
+    context.after(() => scope.stop())
+    const settings = { effectiveNiedHypoInfShowGraph: true, effectivePalertHypoInfShowGraph: true }
+    const { update } = scope.run(() => useHypocenterGraphs(settings, () => 0))
+    let updates = 0
+    const next = (distance, depth = 13) => {
+        const event = result(1, ++updates)
+        event.hypocenter.depth = depth
+        event.pickResults[0].distance = distance
+        return update('nied', [event]).get(1)
+    }
+    const near = next(2000)
+    assert.equal(near.farNodes, null)
+    const far = next(2001)
+    assert.equal(far.nearNodes, near.nearNodes)
+    assert.equal(far.farNodes.distances[0], 2000)
+    const small = next(16)
+    assert.equal(small.maxDistance, 16)
+    assert.equal(small.maxTime, 10)
+    assert.equal(next(2500).farNodes, far.farNodes)
+    const changed = next(2500, 15)
+    assert.notEqual(changed.nearNodes, near.nearNodes)
+    assert.notEqual(changed.farNodes, far.farNodes)
 })
 
 test('graphs follow first appearance across sources and merges, with independent cleanup', context => {
