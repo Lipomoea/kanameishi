@@ -2231,7 +2231,7 @@ onUnmounted(() => {
                 bottom: 44px;
                 z-index: 599;
                 display: flex;
-                gap: 6px;
+                gap: 1px;
                 user-select: none;
                 pointer-events: none;
             }
