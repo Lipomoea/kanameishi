@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import { computed, effectScope, markRaw, nextTick, reactive, ref, shallowReactive, watch } from 'vue'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
 import { summarizePicks, useHypocenterGraphs } from '../src/features/stations/HypocenterGraphs.js'
 import * as mapZoom from '../src/features/map/MapZoomController.js'
@@ -9,6 +9,11 @@ import { createInferenceLayers, createZoomMap } from './fixtures/MapZoom.js'
 
 const startStamp = 1700000000000
 const stationInfos = [{ station: 'first', lat: 23, lon: 121 }, { station: 'second', lat: 24, lon: 121 }]
+const layerSource = readFileSync(new URL('../src/classes/TaiwanSeisNetLayers.js', import.meta.url), 'utf8')
+    .replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '')
+const TaiwanSeisNetLayers = new Function('shallowReactive', 'watch', 'exactRound', layerSource + '\nreturn TaiwanSeisNetLayers;')(
+    shallowReactive, watch, (value, digits) => Number(value.toFixed(digits))
+)
 const frameTime = timestamp => new Date(timestamp + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ')
 const settle = async () => { await Promise.resolve(); await nextTick() }
 const setup = context => {
@@ -34,7 +39,7 @@ const setup = context => {
         palertPeriodMaxShindo: ref('?'), palertPeriodBarClass: ref('gray'), activeEewList: ref([]),
         setView() {}, handleTempEqlists() {},
         isDrawerOpen: ref(false), getVisibleMapSize: () => ({ x: 1200, y: 800 }),
-        taiwanSeisNetLayers: { registerSource: () => () => {}, redrawStations() {} },
+        taiwanSeisNetLayers: scope.run(() => new TaiwanSeisNetLayers(ref(false), () => {})),
     }
     const mounted = [], unmounted = [], listRequests = [], dataRequests = [], created = [], updates = []
     const timers = new Map()
@@ -72,6 +77,7 @@ const setup = context => {
             getRealtimeData: (type, recordTime) => new Promise(resolve => dataRequests.push({ type, recordTime, resolve })),
         },
         PalertStation: FakeStation, simpleIcon: ref(false),
+        TaiwanGridCanvasLayer: { getGridColorByLevel: () => 'green' },
         L, infHypoIconUrl: '', shouldDisplayInferredHypocenter: () => true,
         document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
         calcDistanceKm: () => 10, calcBearingDeg: () => 0,
@@ -122,6 +128,33 @@ const setup = context => {
         },
     }
 }
+
+test('P-Alert anchors the shared grid by trigger peak and colors it by held level', async context => {
+    const app = setup(context)
+    app.status.map = app.map
+    await app.receiveList([stationInfos[0], { station: 'second', lat: 23.25, lon: 121.25 }])
+    const { first, second } = app.stations
+    const layers = app.provided.taiwanSeisNetLayers
+    const trem = reactive({ third: { isActive: true, latLng: [23.1, 121.1], level: 9 } })
+    layers.registerSource('trem', trem, station => station.level)
+    Object.assign(first, { isActive: true, holdLevel: 10, maxLevel: 10 })
+    Object.assign(second, { isActive: true, holdLevel: 6, maxLevel: 14 })
+    await nextTick()
+    assert.deepEqual(layers.grids, [{ latLng: [23.25, 121.25], level: 10 }])
+
+    first.holdLevel = 7
+    second.isActive = false
+    await nextTick()
+    assert.deepEqual(layers.grids, [{ latLng: [23.25, 121.25], level: 9 }])
+
+    first.isActive = trem.third.isActive = false
+    await nextTick()
+    assert.equal(layers.decimal, null)
+    first.isActive = trem.third.isActive = true
+    trem.third.level = 11
+    await nextTick()
+    assert.deepEqual(layers.grids, [{ latLng: [23.1, 121.1], level: 11 }])
+})
 
 test('P-Alert draws inferred markers during pan and cancels pending replacements when disabled', async context => {
     const app = setup(context)

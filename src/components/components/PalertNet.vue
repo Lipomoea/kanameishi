@@ -50,7 +50,9 @@ const isHypocenterEnabled = computed(() => settingsStore.mainSettings.displaySei
 const stationList = reactive([])
 const stations = reactive({})
 const taiwanSeisNetLayers = inject('taiwanSeisNetLayers')
-const unregisterSource = taiwanSeisNetLayers.registerSource('palert', stations, station => station.holdLevel)
+const unregisterSource = taiwanSeisNetLayers.registerSource(
+    'palert', stations, station => station.holdLevel, station => station.maxLevel
+)
 let adjStationIds = {}
 let triggerDiffToleranceMatrix = {}
 let stationVersion = ''

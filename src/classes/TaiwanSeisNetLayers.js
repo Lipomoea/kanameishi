@@ -21,8 +21,8 @@ export class TaiwanSeisNetLayers {
         )
     }
 
-    registerSource(id, stations, getGridLevel) {
-        const source = { stations, getGridLevel }
+    registerSource(id, stations, getGridLevel, getOriginLevel = getGridLevel) {
+        const source = { stations, getGridLevel, getOriginLevel }
         this.sources.set(id, source)
         this.syncLayers()
         this.redrawStations()
@@ -41,7 +41,11 @@ export class TaiwanSeisNetLayers {
     getGridPoints() {
         return [...this.sources.values()].flatMap(source => Object.values(source.stations)
             .filter(station => station.isActive)
-            .map(station => ({ latLng: [...station.latLng], level: source.getGridLevel(station) })))
+            .map(station => ({
+                latLng: [...station.latLng],
+                level: source.getGridLevel(station),
+                originLevel: this.decimal === null ? source.getOriginLevel(station) : null
+            })))
     }
 
     setMap(map) {
@@ -77,7 +81,7 @@ export class TaiwanSeisNetLayers {
         }
         else if(this.decimal === null) {
             // Keep the first active batch's origin until both networks become inactive.
-            const first = points.reduce((highest, point) => point.level > highest.level ? point : highest)
+            const first = points.reduce((highest, point) => point.originLevel > highest.originLevel ? point : highest)
             this.decimal = first.latLng.map(value => exactRound((value + 180) % 1, 2))
         }
         const gridMap = new Map()
