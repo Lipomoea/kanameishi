@@ -104,7 +104,7 @@ export const utilUrls = {
       }),
     },
     {
-      url: "https://api.wolfx.jp/geoip.php",
+      url: "https://api.wolfx.jp/geoip",
       func: item => ({
         lat: item.latitude,
         lng: item.longitude,
