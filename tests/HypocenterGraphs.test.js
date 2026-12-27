@@ -151,10 +151,16 @@ test('graphs keep the latest solver RMSE for each network, including zero', cont
     assert.deepEqual(graphs.value.map(graph => graph.rmse), [0, 1.25])
 })
 
-test('network and graph colors follow the station palette and missing data settings', () => {
+test('station colors follow the selected palette and missing data settings', () => {
     assert.equal(stationLevelColor(6, 'nied', false), '#31f049')
     assert.equal(stationLevelColor(1, 'mix', false), '#0014da11')
     assert.equal(stationLevelColor(1, 'srev', false), '#ffffff11')
     assert.equal(stationLevelColor(-1, 'nied', false), '#cfcfcf')
     assert.equal(stationLevelColor(-1, 'nied', true), '#cfcfcf00')
+})
+
+test('the NIED palette used by graph points is opaque at every level', () => {
+    for(let level = 0; level <= 20; level++) {
+        assert.match(stationLevelColor(level, 'nied', false), /^#[0-9a-f]{6}$/i)
+    }
 })

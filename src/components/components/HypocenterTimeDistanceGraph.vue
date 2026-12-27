@@ -78,10 +78,9 @@ const draw = () => {
     context.strokeStyle = getComputedStyle(element).getPropertyValue('--swave-orange').trim()
     context.stroke(curves[1])
 
-    const { style, hideNoData } = settings.mainSettings.displaySeisNet
     context.lineWidth = 0.5
     for(const point of points) {
-        const color = stationLevelColor(point.level, style, hideNoData)
+        const color = stationLevelColor(point.level, 'nied', false)
         context.beginPath()
         context.arc(4 + point.distance * distanceScale, offset - point.time * timeScale, 2.25, 0, Math.PI * 2)
         if(point.used) {
@@ -98,8 +97,6 @@ const scheduleDraw = () => {
 }
 watch([
     () => props.graph,
-    () => settings.mainSettings.displaySeisNet.style,
-    () => settings.mainSettings.displaySeisNet.hideNoData,
     () => settings.effectiveUiScale
 ], scheduleDraw, { flush: 'post' })
 onMounted(() => {
