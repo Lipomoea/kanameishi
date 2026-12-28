@@ -25,9 +25,12 @@ both sides if the layout changes.
 ## Offline archives
 
 Build the module first. These extra commands need the ignored local archives
-under `etc/hypocenter/test/`. Generate the JS baseline before running WASM.
+under `etc/hypocenter/test/`. Generate the JS baseline before running WASM. Results go in `adjacency.local`,
+leaving the original `wasm.local` results intact. Set `REPLAY_BASELINE` to a directory
+of frozen window JSON files to compare either backend with an earlier run.
 
 ```sh
+node --experimental-vm-modules --expose-gc scripts/hypocenter/adjacency.mjs
 node --experimental-vm-modules scripts/hypocenter/benchmark.mjs e07-t12 e10-t170
 node --experimental-vm-modules scripts/hypocenter/replay.mjs js 50-1 palert-1
 node --experimental-vm-modules scripts/hypocenter/replay.mjs wasm 50-1 palert-1
@@ -44,15 +47,13 @@ The memory commands run 2 warm-ups and 10 more fits on e07-t163 by default.
 Run them in separate processes. Peak RSS includes input decompression and
 JS runtime costs. WASM linear memory is reported separately.
 
-The replay uses the NIED 50+14 manifest, detector and roster from
-`nied-no-mae-gate-20261225.local` and the 15 P-Alert windows and detector
-factory from `palert-expanded-20261125.local`. Both detectors use the matching
-station sources in the NIED snapshot. Raw files must be at the manifest paths.
+The replay uses the NIED 50+14 manifest and roster from
+`nied-no-mae-gate-20261225.local` and the 15 P-Alert windows from `palert-expanded-20261125.local`. Both detectors use the current checkout and virtual timers. Raw files must be at the manifest paths.
 The solver is loaded from the checkout. Each update is processed synchronously,
 without dropping frames for wall-clock backpressure. The update timings include
 association and result assembly but exclude detection, message transport and hashing.
 Parallel replay timings are diagnostic only. Use REPLAY_THREADS=1 for timing runs.
-Individual input, output and history digests go in `wasm.local`. Resume interrupted
+Individual input, output and history digests go in `adjacency.local`. Resume interrupted
 runs with REPLAY_RESUME=1 only if the code and inputs are unchanged.
 The WASM run fails on a fallback, a different fit count or a mismatch in
 the input, displayed results, cluster membership or stored P/S histories.

@@ -4,10 +4,9 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHypocenterWasm, wasmUrl } from '../../src/wasm/HypocenterWasm.js'
 import { isMainThread, Worker, workerData } from 'node:worker_threads'
-import { pathToFileURL } from 'node:url'
 import { archives, FindNiedHypocenter, FindPalertHypocenter, hashes, read, sha, stats, unpack } from './runtime.mjs'
 
-const root = archives + '/wasm.local'
+const root = archives + '/adjacency.local'
 const nied = archives + '/nied-no-mae-gate-20261225.local'
 const palert = archives + '/palert-expanded-20261125.local'
 const backend = process.argv[2] || 'js'
@@ -44,16 +43,7 @@ if(isMainThread) {
     if(summary.differences.length) process.exitCode = 1
 } else {
     const engine = backend === 'wasm' ? await createHypocenterWasm(readFileSync(wasmUrl)) : null
-    // The NIED archive also contains the matching P-Alert station and detector sources.
-    const r = await import(pathToFileURL(nied + '/runtime-base.mjs'))
-    for(const [p, text] of Object.entries(r.snapshot.sources)) {
-        if(/StationClasses|Net\.vue|HypocenterUpdates|TriggerSnapshots|NiedSitePub/.test(p))
-            assert.equal(sha(read(p)), sha(text), p)
-    }
-    const detector = read(palert + '/palert-detector.mjs')
-    const createReplay = new Function('assert', 'snapshot', 'section', 'u', 'palertUpdates',
-        detector.slice(detector.indexOf('const source=')).replace(/^export /gm, '') + '\nreturn createReplay'
-    )(assert, r.snapshot, r.section, r.utilities, r.palertUpdates)
+    const { createDetector } = await import('./detectors.mjs')
     for(const key of workerData) {
         const job = jobs.find(j => name(j) === key)
         if(process.env.REPLAY_RESUME && existsSync(file(dir, job))) continue
@@ -62,14 +52,13 @@ if(isMainThread) {
         const frames = isNied ? unpack(job.rawFile, job.rawHash)
             : job.rawFiles.flatMap(f => unpack(f.path, f.hash))
         assert.equal(frames.length, job.rawFrames)
-        const d = isNied ? r.makeDetector(job.sensitivity)
-            : createReplay(JSON.parse(read(job.rosterFile)).staInfos, job.sensitivity)
-        const graph = isNied ? r.graphForReplay : d.adjacency
-        const adjacency = isNied ? graph.adjStations4Hypo : graph.hypocenterAdjStations
+        const { graph, feed } = createDetector(job)
+        const adjacency = graph.hypocenter
         const Base = isNied ? FindNiedHypocenter : FindPalertHypocenter
         const density = Base.calcStationDensityWeights(adjacency)
         const rows = [], updates = [], fits = [], differences = []
-        const baseline = backend === 'js' ? null : JSON.parse(read(file(root + '/js', job)))
+        const reference = process.env.REPLAY_BASELINE || (backend === 'wasm' && root + '/js')
+        const baseline = reference ? JSON.parse(read(file(reference, job))) : null
         if(baseline) assert.equal(baseline.rows.length, frames.length)
         let wasmCalls = 0
         const checkedEngine = engine && {
@@ -96,8 +85,7 @@ if(isMainThread) {
         for(const [i, frame] of frames.entries()) {
             const stamp = isNied ? frame.timestamp : frame.second * 1000
             assert.equal(stamp, job.event.start + i * 1000)
-            const u = d.feed(frame)
-            if(isNied) u.triggerStations = r.createTriggerSnapshots(d.stations)
+            const u = feed(frame)
             const row = { stamp, input: u ? sha(JSON.stringify(u)) : null }
             if(u) {
                 const start = performance.now()
@@ -121,8 +109,8 @@ if(isMainThread) {
                 }
             }
         }
-        if(engine) {
-            assert.equal(wasmCalls, fits.length, key)
+        if(engine) assert.equal(wasmCalls, fits.length, key)
+        if(baseline) {
             if(fits.length !== baseline.fits.length) differences.push({ key, field: 'fits' })
         }
         const linearBytes = engine?.exports.memory.buffer.byteLength

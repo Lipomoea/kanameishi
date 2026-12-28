@@ -24,6 +24,7 @@ const source = file => {
     if(file !== 'src/utils/Utils.js') return text
     return [
         ['const EARTH_RADIUS_KM', 'export const formatNumber'],
+        ['export const getShindoFromChar', 'export const getShindoFromInstShindo'],
         ['export const exactRound', 'export const getCoordByDistanceBearing']
     ].map(([a,b]) => {
         const start = text.indexOf(a), end = text.indexOf(b, start)
