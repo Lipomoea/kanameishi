@@ -7,6 +7,13 @@ import { buildNiedAdjacency, buildPalertAdjacency, buildKmaAdjacency } from '../
 const repeats = Number(process.env.REPEATS || 11)
 assert(Number.isSafeInteger(repeats) && repeats > 0)
 assert(global.gc, 'Use --expose-gc')
+const baseline = process.env.ADJACENCY_BASELINE && new Map(
+    read(process.env.ADJACENCY_BASELINE).trim().split(/\r?\n/).map(line => {
+        const { name, digest } = JSON.parse(line)
+        return [name, digest]
+    })
+)
+
 function memory() {
     global.gc()
     global.gc()
@@ -27,9 +34,7 @@ function measure(name, build) {
         const start = performance.now()
         const graph = build()
         const end = performance.now()
-        const init = graph.hypocenter && structuredClone({
-            adjStations: graph.hypocenter
-        })
+        const init = graph.hypocenter && structuredClone({ adjStations: graph.hypocenter })
         if(i >= 0) {
             builds.push(end - start)
             if(init) copies.push(performance.now() - end)
@@ -37,6 +42,10 @@ function measure(name, build) {
         const hash = digest(graph)
         expected ??= hash
         assert.equal(hash, expected)
+    }
+    if(baseline) {
+        assert.equal(expected, baseline.get(name), name + ' adjacency changed')
+        baseline.delete(name)
     }
     return { name, digest: expected, buildMs: stats(builds), cloneMs: stats(copies) }
 }
@@ -46,10 +55,8 @@ async function profile(name, build) {
     const start = memory()
     const graph = build()
     const main = memory()
-    const clone = graph.hypocenter && structuredClone({
-        adjStations: graph.hypocenter
-    })
-    const end = memory()
+    const clone = graph.hypocenter && structuredClone({ adjStations: graph.hypocenter })
+    const end = clone ? memory() : main
     assert.equal(digest(graph), result.digest)
     if(clone) assert.deepEqual(clone.adjStations, graph.hypocenter)
     console.log(JSON.stringify({ ...result, mainBytes: main - start, cloneBytes: end - main }))
@@ -72,3 +79,4 @@ const grid = Array.from({ length: 400 }, (_, i) => ({
     latitude: 34 + Math.floor(i / 20) / 5, longitude: 126 + (i % 20) / 5
 }))
 await profile('KMA synthetic 20x20', () => ({ detection: buildKmaAdjacency(grid) }))
+if(baseline) assert.equal(baseline.size, 0, 'Missing roster from baseline')

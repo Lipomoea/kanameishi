@@ -22,12 +22,28 @@ two winning branches return with their original pick indices. Update both
 and `Fit::write` and `decode` for output changes. Bump the ABI version on
 both sides if the layout changes.
 
+## Station adjacency
+
+See [station adjacency results](ADJACENCY_RESULTS.md) for the JS changes,
+old and new timings, memory measurements and replay coverage.
+Run the exhaustive small-roster checks without archives or a WASM build.
+
+```sh
+node --test tests/StationAdjacency.test.js
+```
+
+The archived adjacency benchmark needs Node with `--expose-gc`. It reports
+one JSON line per roster. Set `ADJACENCY_BASELINE` to the path of an earlier
+UTF-8 JSONL run to require the same rosters, neighbor order, trigger tolerances
+and distances. The comparison ignores timing and memory fluctuations.
+
 ## Offline archives
 
-Build the module first. These extra commands need the ignored local archives
-under `etc/hypocenter/test/`. Generate the JS baseline before running WASM. Results go in `adjacency.local`,
-leaving the original `wasm.local` results intact. Set `REPLAY_BASELINE` to a directory
-of frozen window JSON files to compare either backend with an earlier run.
+These commands use the ignored local archives under `etc/hypocenter/test/`.
+Build the module first for WASM runs. By default the WASM replay compares
+against a JS run from the same checkout. Both write to `adjacency.local`,
+leaving the original `wasm.local` results intact. Set `REPLAY_BASELINE` to a
+directory of frozen window JSON files to compare either backend with an earlier run.
 
 ```sh
 node --experimental-vm-modules --expose-gc scripts/hypocenter/adjacency.mjs

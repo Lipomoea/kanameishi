@@ -55,11 +55,22 @@ test('detection keeps tolerance indices across missing, quiet and ineligible nei
     assert.deepEqual(read(0), { count: 2, compatible: [] })
 })
 
+test('KMA uses numeric bounds for station coordinates transmitted as strings', () => {
+    const roster = [
+        { latitude: '36.05', longitude: '127.51' },
+        { latitude: '36.08', longitude: '127.50' },
+        { latitude: '36.58', longitude: '127.50' }
+    ]
+    assert.deepEqual(buildKmaAdjacency(roster), { 0: [0, 1], 1: [1, 0], 2: [2] })
+})
+
 const degrees = km => km / 6371.0088 * 180 / Math.PI
 test('adjacency keeps identity, ties and sparse stations across roster replacement', () => {
     const points = [[24, 121], [24, 121], [24.1, 121], [23.9, 121], [25, 123], [40, 142]]
     for(const roster of [[], [[0, 0]], points, points.toReversed(), points.slice(1, 4)]) compare(roster)
     compare([[0, 179.94], [0, -179.98], [0, 179], [0, 178], [0, -179.3]])
+    compare([[89.9, 0], [89.9, 180], [89, -170], [88.3, 50], [87.7, 25]])
+    compare([[-75, 15], [-75, 16], [-75, 16.37], [-75, 18.44], [-75, 25.15]])
     compare(Array.from({ length: 130 }, (_, i) => [0, (i % 3 - 1) * 0.1]))
 })
 test('adjacency respects distance and azimuth boundaries and fills each direction independently', () => {

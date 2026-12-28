@@ -1,6 +1,6 @@
 import KDBush from 'kdbush'
 import { around } from 'geokdbush'
-import { calcBearingDeg, calcDistanceKm } from '../../utils/Geo.js'
+import { calcBearingDeg, calcDistanceKm, toRadians } from '../../utils/Geo.js'
 
 const localRadius = 30
 const waveSpeedKmPerSecond = 3.5
@@ -21,6 +21,19 @@ export function createHypocenterRow(neighbors) {
     }
 }
 
+// A box query avoids sorting candidates twice. One degree of latitude is
+// over 110 km. Using the highest reachable latitude also bounds longitude
+// conservatively along the entire path. The exact cutoff is applied below.
+function queryCandidates(index, lat, lng, radius) {
+    const latDelta = radius / 110
+    const maxLatitude = Math.abs(lat) + latDelta
+    const lngDelta = latDelta / Math.cos(toRadians(maxLatitude))
+    if(maxLatitude >= 90 || Math.abs(lng) + lngDelta >= 180) {
+        return around(index, lng, lat, Infinity, radius)
+    }
+    return index.range(lng - lngDelta, lat - latDelta, lng + lngDelta, lat + latDelta)
+}
+
 // The spatial index is temporary. Use the project's distance for cutoffs and
 // tie-break by roster order, including stations at identical coordinates.
 function createQuery(coords, ids) {
@@ -32,9 +45,7 @@ function createQuery(coords, ids) {
     return (center, radius) => {
         const [lat, lng] = coords[center]
         const neighbors = []
-        // geokdbush uses a slightly smaller Earth radius (6371 km), so this
-        // includes a narrow band past the cutoff. Leave those for the next pass.
-        for(const i of around(index, lng, lat, Infinity, radius)) {
+        for(const i of queryCandidates(index, lat, lng, radius)) {
             if(seen[i] === center + 1) continue
             const distance = calcDistanceKm(coords[center], coords[i])
             if(distance > radius) continue
@@ -95,7 +106,8 @@ export function buildPalertAdjacency(stations) {
 }
 
 export function buildKmaAdjacency(stationList) {
-    const coords = stationList.map(({ latitude, longitude }) => [latitude, longitude])
+    // KMA passes the feed through. Keep numeric strings from concatenating with the box size.
+    const coords = stationList.map(({ latitude, longitude }) => [Number(latitude), Number(longitude)])
     const query = createQuery(coords)
     const detection = {}
     for(let i = 0; i < coords.length; i++) {

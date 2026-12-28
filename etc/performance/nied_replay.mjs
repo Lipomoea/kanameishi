@@ -1,4 +1,4 @@
-// node --experimental-vm-modules etc/performance/nied_replay.mjs [--baseline] [--infer] [--profile]
+// node --experimental-vm-modules etc/performance/nied_replay.mjs [--baseline] [--infer] [--profile] [--check]
 // Actual one-second Yahoo/NIED frames; production detector with Vue reactivity.
 // DOM/map rendering is excluded. Fetching and initialization are not timed.
 import assert from 'node:assert/strict'
@@ -19,6 +19,7 @@ mkdirSync(cache, { recursive: true })
 const baseline = process.argv.includes('--baseline')
 const infer = process.argv.includes('--infer')
 const profile = process.argv.includes('--profile')
+const check = process.argv.includes('--check')
 const label = `${baseline ? 'baseline' : 'optimized'}${infer ? '-inference' : ''}`
 const read = name => readFileSync(path.join(root, name), 'utf8')
 const section = (source, start, end) => {
@@ -206,15 +207,17 @@ const stats = values => {
 const summary = {
     label, frames: frames.length, stations: roster.items.length, snapshotHash: hash.digest('hex'),
     node: process.version, platform: process.platform, profile,
-    sourceHash: createHash('sha256').update(stationBody).update(component).digest('hex'),
+    sourceHash: createHash('sha256').update(stationBody).update(component)
+        .update(read('src/features/stations/StationAdjacency.js')).update(read('src/utils/Geo.js')).digest('hex'),
     peakActive: Math.max(...timeline.map(row => row.active)),
     detectorMs: stats(timeline.map(row => row.detectorMs)),
     activeDetectorMs: stats(timeline.filter(row => row.active).map(row => row.detectorMs)),
     cloneMs: stats(timeline.map(row => row.cloneMs)),
     solverMs: stats(timeline.map(row => row.solverMs))
 }
-writeFileSync(path.join(output, `${label}.json`), JSON.stringify({ summary, timeline }, null, 2))
+if(!check) writeFileSync(path.join(output, `${label}.json`), JSON.stringify({ summary, timeline }, null, 2))
 const comparison = path.join(output, `${baseline ? 'optimized' : 'baseline'}${infer ? '-inference' : ''}.json`)
+if(check) assert(existsSync(comparison), 'Missing comparison ' + comparison)
 if(existsSync(comparison)) {
     assert.equal(summary.snapshotHash, JSON.parse(readFileSync(comparison, 'utf8')).summary.snapshotHash, 'Per-frame detector outputs must match')
     console.log('Per-frame snapshot comparison passed')
