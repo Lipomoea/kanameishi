@@ -1,6 +1,7 @@
 use std::f64::consts::PI;
 
 #[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
 extern "C" {
     // Distinct names prevent the linker from resolving these to Rust's libm.
     fn js_sin(x: f64) -> f64;
