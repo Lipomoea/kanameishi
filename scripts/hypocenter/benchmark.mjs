@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHypocenterWasm, wasmUrl } from '../../src/wasm/HypocenterWasm.js'
-import { archives, FindNiedHypocenter, stats, unpack } from './runtime.mjs'
+import { archives, FindNiedHypocenter, loadGeometry, stats, unpack } from './runtime.mjs'
 
 const dir = archives + '/independent-scenarios.local'
-const geometry = unpack(dir + '/geometry.json.gz')
+const geometry = loadGeometry(dir)
 const samples = unpack(dir + '/samples.json.gz')
 const ids = process.argv.slice(2)
 const selected = samples.filter(s => !ids.length || ids.includes(s.id))

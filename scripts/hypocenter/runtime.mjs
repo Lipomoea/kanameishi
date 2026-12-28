@@ -1,5 +1,6 @@
 // Load just the production solver and its pure helpers without Vue or a DOM.
 // Run with node --experimental-vm-modules from the checkout root.
+import { createHypocenterRow } from '../../src/features/stations/StationAdjacency.js'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -14,6 +15,13 @@ export function unpack(file, hash) {
     const bytes = readFileSync(file)
     if(hash) assert.equal(sha(bytes), hash, file)
     return JSON.parse(gunzipSync(bytes))
+}
+
+// Only the archived benchmarks use the old object rows. Drop the archived matrix.
+export function loadGeometry(dir) {
+    const { adjacency, density } = unpack(dir + '/geometry.json.gz')
+    for(const id of Object.keys(adjacency)) adjacency[id] = createHypocenterRow(adjacency[id])
+    return { adjacency, density }
 }
 
 export const hashes = {}

@@ -33,9 +33,11 @@ function compare(points) {
                     x.distance <= (japan ? 300 : 100))
                 for(const x of inSector.slice(0, japan ? 2 : 3)) selected.add(x)
             }
-            assert.deepEqual(graph.hypocenter[id(i)], all.filter(x => selected.has(x)).map(x => ({
-                stationId: id(x.index), distance: x.distance
-            })))
+            const hypo = all.filter(x => selected.has(x))
+            assert.deepEqual(graph.hypocenter[id(i)], {
+                ids: hypo.map(x => id(x.index)),
+                distances: Float64Array.from(hypo, x => x.distance)
+            })
         }
     }
 }

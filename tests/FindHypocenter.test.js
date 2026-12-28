@@ -20,7 +20,7 @@ function setup(profile, neighbors = []) {
         stationId: id(n), pickId: `${id(n)}:10000`, triggerStamp: 10000, latLng: [37, 139],
     })
     const finder = new FindHypocenter([], {
-        [id(1197)]: neighbors.map(n => ({ stationId: id(n), distance: 10 })),
+        [id(1197)]: { ids: neighbors.map(id), distances: new Float64Array(neighbors.length).fill(10) },
     }, profile)
     const addCluster = (n, P, S, count = 5) => {
         const stations = Array.from({ length: count }, (_, i) => pick(i === 0 ? n : n * 100 + i))
@@ -50,6 +50,21 @@ const solution = (own, neighbors = {}) => ({
 })
 
 for(const [name, profile] of [['NIED', niedHypocenterProfile], ['P-Alert', palertHypocenterProfile]]) {
+    test(`${name} density excludes long links while association uses their actual distances`, () => {
+        const { finder, pick, addCluster } = setup(profile, [1, 2, 3])
+        const incoming = pick(1197)
+        const row = finder.adjStations[incoming.stationId]
+        row.distances.set([0, 30, 70])
+        assert.equal(FindHypocenter.calcStationDensityWeights(finder.adjStations)[incoming.stationId], 1 / Math.sqrt(2))
+        addCluster(1, null, null, 1)
+        addCluster(2, null, null, 1)
+        const far = addCluster(3, null, null, 1)
+        incoming.triggerStamp += 22000
+        assert.deepEqual(finder.findNeighborClusters(incoming), [far])
+        incoming.triggerStamp++
+        assert.deepEqual(finder.findNeighborClusters(incoming), [])
+    })
+
     test(`${name} breadth includes non-neighbors once per station and stops at 50 stations`, () => {
         const { finder, pick } = setup(profile)
         for(const count of [1, 2, 5, 49, 50]) {

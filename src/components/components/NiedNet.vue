@@ -7,7 +7,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
 import Http from '@/classes/Http';
-import { createDetectionRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
+import { createDetectionRow, createHypocenterRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
 import { StationFrameQueue } from '@/features/stations/StationFrameQueue';
 import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/features/eew/EewNetworkRelations';
 import axios from 'axios';
@@ -867,7 +867,7 @@ watch(()=>statusStore.map, newVal=>{
                         hypoDirectionCounts[direction]++
                         return bearingDirections.every(direction => hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection)
                     })
-                adjStations4Hypo[stationIndex] = hypoDistances
+                adjStations4Hypo[stationIndex] = createHypocenterRow(hypoDistances)
             }
             stationList.forEach((latLng, index)=>{
                 const station = reactive(new NiedStation(map, index, latLng, 'c', useStationCanvasRenderer.value))

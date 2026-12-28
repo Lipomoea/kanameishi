@@ -137,8 +137,11 @@ export class FindHypocenter {
         return Object.fromEntries(
             Object.keys(adjStations || {}).map(id => {
                 // Directional links beyond 30 km provide connectivity, not local density.
-                const localNeighborCount = Math.max(adjStations[id]?.filter(({ distance }) => distance <= 30).length || 0, 1)
-                return [id, 1 / Math.sqrt(localNeighborCount)]
+                let localNeighborCount = 0
+                for(const distance of adjStations[id].distances) {
+                    if(distance <= 30) localNeighborCount++
+                }
+                return [id, 1 / Math.sqrt(Math.max(localNeighborCount, 1))]
             })
         )
     }
@@ -173,9 +176,11 @@ export class FindHypocenter {
     }
 
     findNeighborClusters(pick) {
+        const neighbors = this.adjStations?.[pick.stationId]
+        if(!neighbors) return []
         const clusterSet = new Set()
-        const neighbors = this.adjStations?.[pick.stationId] || []
-        neighbors.forEach(({ stationId, distance }) => {
+        neighbors.ids.forEach((stationId, index) => {
+            const distance = neighbors.distances[index]
             this.stationPickMap.get(stationId)?.forEach(neighborPick => {
                 if(!this.arePicksAssociated(pick, neighborPick, distance)) return
                 const cluster = this.pickClusterMap.get(neighborPick.pickId)
@@ -211,7 +216,7 @@ export class FindHypocenter {
         // pick being associated even if its station already has a newer trigger.
         const neighbors = []
         const seen = new Set([pick.stationId])
-        for(const { stationId } of this.adjStations?.[pick.stationId] || []) {
+        for(const stationId of this.adjStations?.[pick.stationId]?.ids || []) {
             if(seen.has(stationId)) continue
             seen.add(stationId)
             const station = this.triggerStations.get(stationId)

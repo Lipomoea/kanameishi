@@ -1,5 +1,5 @@
 // Exercise the same builders used by each component, without mounting a map.
-import { createDetectionRow } from '../../src/features/stations/StationAdjacency.js'
+import { createDetectionRow, createHypocenterRow } from '../../src/features/stations/StationAdjacency.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
@@ -15,7 +15,7 @@ export const { calcDistanceKm, calcBearingDeg } = new Function(
 )()
 const component = name => read('components/components/' + name + 'Net.vue')
 const n = component('Nied'), p = component('Palert'), k = component('Kma')
-const factory = body => new Function('calcDistanceKm', 'calcBearingDeg', 'createDetectionRow', body)(calcDistanceKm, calcBearingDeg, createDetectionRow)
+const factory = body => new Function('calcDistanceKm', 'calcBearingDeg', 'createDetectionRow', 'createHypocenterRow', body)(calcDistanceKm, calcBearingDeg, createDetectionRow, createHypocenterRow)
 
 export const buildNiedAdjacency = factory(`return stationList => {
     ${section(n, 'const detectionAdjStations =', 'let decimal =')}

@@ -1,7 +1,7 @@
 // Start a fresh Node process for each backend. Peak RSS includes archive loading.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { archives, FindNiedHypocenter, stats, unpack } from './runtime.mjs'
+import { archives, FindNiedHypocenter, loadGeometry, stats, unpack } from './runtime.mjs'
 
 const [backend, id = 'e07-t163'] = process.argv.slice(2)
 assert(['js', 'wasm'].includes(backend))
@@ -9,7 +9,7 @@ assert(global.gc, 'Use node --expose-gc')
 const dir = archives + '/independent-scenarios.local'
 const sample = unpack(dir + '/samples.json.gz').find(s => s.id === id)
 assert(sample)
-const g = unpack(dir + '/geometry.json.gz')
+const g = loadGeometry(dir)
 const finder = new FindNiedHypocenter(sample.inactive, g.adjacency, g.density)
 finder.stationPickMap = new Map(sample.presentStations.map(id => [id, new Set()]))
 const prev = sample.previousResults

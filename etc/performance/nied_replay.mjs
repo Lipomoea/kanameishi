@@ -117,7 +117,7 @@ await load('src/classes/perf-station.js', `
 const component = read('src/components/components/NiedNet.vue')
 const detectorSource = `
 import { reactive, ref, computed, watch } from 'vue';
-import { createDetectionRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from 'adjacency';
+import { createDetectionRow, createHypocenterRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from 'adjacency';
 import { NiedStation, abnormalNiedStations } from '@/classes/perf-station';
 import { createHypocenterTriggerSnapshots } from '@/features/stations/HypocenterTriggerSnapshots';
 import { niedSitePub } from '@/utils/NiedSitePub';

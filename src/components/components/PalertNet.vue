@@ -6,7 +6,7 @@
 import { reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
 import { createPalertHypocenterUpdate, mergePalertHypocenterUpdates } from '@/features/stations/PalertHypocenterUpdates';
 import Palert from '@/classes/Palert';
-import { createDetectionRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
+import { createDetectionRow, createHypocenterRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
 import { StationFrameQueue } from '@/features/stations/StationFrameQueue';
 import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/features/eew/EewNetworkRelations';
 import { useStatusStore } from '@/stores/status';
@@ -517,7 +517,7 @@ const buildAdjStations = () => {
                 directionCounts[direction]++
                 return bearingDirections.every(direction => directionCounts[direction] >= minHypocenterNeighborsPerDirection)
             })
-        hypocenterAdjStations[id] = nearbyStations
+        hypocenterAdjStations[id] = createHypocenterRow(nearbyStations)
     })
     return { detectionAdjStations, hypocenterAdjStations }
 }

@@ -9,6 +9,13 @@ export function createDetectionRow(neighbors) {
     }
 }
 
+export function createHypocenterRow(neighbors) {
+    return {
+        ids: neighbors.map(n => n.stationId),
+        distances: Float64Array.from(neighbors, n => n.distance)
+    }
+}
+
 export const hasValidTriggerStamp = station =>
     Number.isFinite(station.triggerStamp) && station.triggerStamp > 0
 

@@ -11,8 +11,9 @@ export function fixture(network) {
         triggerStamp: 1789377644123 + i * 150,
         updateStamp: 1789377646123, ascend: 5, level: 10, maxLevel: 10, secondMaxLevel: 9
     }))
-    const adjStations = Object.fromEntries(stations.map(s => [s.id, stations.map(t =>
-        ({ stationId: t.id, distance: 8 }))]))
+    const adjStations = Object.fromEntries(stations.map(s => [s.id, {
+        ids: stations.map(t => t.id), distances: new Float64Array(stations.length).fill(8)
+    }]))
     const picks = stations.map(({ id, ...p }) => ({ ...p, stationId: id, pickId: id + ':' + p.triggerStamp }))
     return {
         init: { type: 'init', adjStations },

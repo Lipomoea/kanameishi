@@ -17,7 +17,7 @@ function digest(graph) {
     if(!graph.hypocenter) return sha(JSON.stringify(graph.detection))
     return sha(JSON.stringify(Object.keys(graph.detection).map(id => [
         id, graph.detection[id].ids, [...graph.detection[id].tolerances],
-        graph.hypocenter[id].map(n => n.stationId), graph.hypocenter[id].map(n => n.distance)
+        graph.hypocenter[id].ids, [...graph.hypocenter[id].distances]
     ])))
 }
 function measure(name, build) {
