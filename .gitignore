@@ -34,3 +34,4 @@ dist.zip
 
 # Local hypocenter tests and records
 /etc/hypocenter/test/
+/src-wasm/target/

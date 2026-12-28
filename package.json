@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "wasm:build": "cargo build --manifest-path src-wasm/Cargo.toml --locked --release --target wasm32-unknown-unknown --target-dir src-wasm/target",
+    "dev": "pnpm wasm:build && vite",
+    "build": "pnpm wasm:build && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
