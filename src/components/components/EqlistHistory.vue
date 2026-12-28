@@ -45,7 +45,7 @@ import '@/assets/background.css';
 import { reactive, computed, inject, nextTick, onBeforeUnmount, watch } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { defaultEqMessage, earthquakeParameterFormats, useStatusStore } from '@/stores/status';
-import { openUrl, formatTimeZone, formatCsis, calcTimeDiff, formatShindo, getShindoRank, calcPassedTime, stampToTime, exactRound } from '@/utils/Utils';
+import { openUrl, formatTimeZone, formatCsis, timeToStamp, formatShindo, getShindoRank, calcPassedTime, stampToTime, exactRound } from '@/utils/Utils';
 import { useTimeStore } from '@/stores/time';
 import { HistoryEvent } from '@/classes/EewEqlistClasses';
 import { formatMagnitude, formatDepth, getCalculationParameters } from '@/utils/EarthquakeParameters';
@@ -85,8 +85,15 @@ const replayState = reactive({
     autoStopTimer: null,
     issued: false,
 })
-const flatted = computed(() => Object.values(statusStore.history).flat())
-const sorted = computed(() => flatted.value.sort((a, b) => calcTimeDiff(b.originTime, b.timeZone, a.originTime, a.timeZone)))
+// Sort by the displayed origin time and source timezone. Keep ties in source order.
+const sorted = computed(() => Object.values(statusStore.history).flat()
+    .map(item => ({
+        item,
+        stamp: item.originTime && Number.isFinite(item.timeZone)
+            ? timeToStamp(item.originTime, item.timeZone) : NaN
+    }))
+    .sort((a, b) => b.stamp - a.stamp)
+    .map(entry => entry.item))
 const eqlists = computed(() => sorted.value.filter(item => {
     if(!settingsStore.mainSettings.historySources.includes(item.source)) return false
     const threshold = settingsStore.historyMagnitudeThreshold(item.source)

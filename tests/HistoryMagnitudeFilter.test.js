@@ -35,6 +35,32 @@ const createList = (settings, events) => {
     })
 }
 
+test('history parses each origin once per sort and preserves source order across time zone ties', () => {
+    const source = read('src/components/components/EqlistHistory.vue')
+    const list = ref({
+        jma: [{ id: 'j', originTime: '2026-11-04 09:00:00', timeZone: 9 }],
+        cenc: [{ id: 'c', originTime: '2026-11-04 08:00:01', timeZone: 8 }],
+        usgs: [{ id: 'u', originTime: '2026-11-04 00:00:00', timeZone: 0, originTimeStamp: Date.parse('2026-11-04T00:00:00.900Z') }],
+    })
+    let parses = 0
+    const sorted = evaluate(source.slice(source.indexOf('const sorted = computed('), source.indexOf('const eqlists = computed('))
+        + '\nreturn sorted', {
+        computed, statusStore: { history: list.value },
+        timeToStamp(time, zone) {
+            parses++
+            return Date.parse(time.replace(' ', 'T') + 'Z') - zone * 3600000
+        },
+    })
+    assert.deepEqual(sorted.value.map(item => item.id), ['c', 'j', 'u'])
+    assert.equal(sorted.value[1], list.value.jma[0])
+    assert.equal(parses, 3)
+    list.value.cenc[0].originTime = '2026-11-04 07:59:59'
+    assert.deepEqual(sorted.value.map(item => item.id), ['j', 'u', 'c'])
+    assert.equal(parses, 6)
+    list.value.jma[0].originTime = ''
+    assert.deepEqual(sorted.value.map(item => item.id), ['j', 'u', 'c'])
+})
+
 test('new settings and reset defaults enable unified mode with every threshold at zero', () => {
     const settings = createStore()
     const assertDefaults = () => {

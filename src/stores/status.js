@@ -192,18 +192,34 @@ const createUsgsMessage = event => {
 }
 
 const cencHistoryTolerance = 1e-9
-const sameCencParameter = (left, right) => left == null || right == null
+const sameCencValue = (left, right) => left == null || right == null
     ? left === right : Math.abs(left - right) <= cencHistoryTolerance
 
-const isSameCencHistoryEvent = (event1, event2) => {
-    const stamp1 = timeToStamp(event1.originTime, event1.timeZone)
-    const stamp2 = timeToStamp(event2.originTime, event2.timeZone)
-    return Number.isFinite(stamp1)
-        && stamp1 === stamp2
-        && Math.abs(event1.lat - event2.lat) <= cencHistoryTolerance
-        && Math.abs(event1.lng - event2.lng) <= cencHistoryTolerance
-        && sameCencParameter(event1.depth, event2.depth)
-        && sameCencParameter(event1.magnitude, event2.magnitude)
+const sameCencParameters = (left, right) =>
+    Math.abs(left.lat - right.lat) <= cencHistoryTolerance
+    && Math.abs(left.lng - right.lng) <= cencHistoryTolerance
+    && sameCencValue(left.depth, right.depth)
+    && sameCencValue(left.magnitude, right.magnitude)
+
+const mergeCencHistory = ({ lipo, wolfx }) => {
+    // Only suppress Wolfx entries against Lipo. Multiple events can share a timestamp.
+    const lipoByTime = new Map()
+    const merged = []
+    for(const item of lipo) {
+        const stamp = timeToStamp(item.originTime, item.timeZone)
+        if(Number.isFinite(stamp)) {
+            if(!lipoByTime.has(stamp)) lipoByTime.set(stamp, [])
+            lipoByTime.get(stamp).push(item)
+        }
+        merged.push({ item, stamp })
+    }
+    for(const item of wolfx) {
+        const stamp = timeToStamp(item.originTime, item.timeZone)
+        if(!lipoByTime.get(stamp)?.some(other => sameCencParameters(other, item))) {
+            merged.push({ item, stamp })
+        }
+    }
+    return merged.sort((a, b) => b.stamp - a.stamp).map(entry => entry.item)
 }
 
 export const useStatusStore = defineStore('statusStore', {
@@ -1044,15 +1060,7 @@ export const useStatusStore = defineStore('statusStore', {
             if(source == 'cencEqlist') {
                 const cacheKey = api == 'lipo' ? 'lipo' : 'wolfx'
                 this.cencHistoryCache[cacheKey] = list
-                const lipoList = this.cencHistoryCache.lipo
-                const merged = [...lipoList]
-                this.cencHistoryCache.wolfx.forEach(wolfxEvent => {
-                    if(!lipoList.some(lipoEvent => isSameCencHistoryEvent(lipoEvent, wolfxEvent))) {
-                        merged.push(wolfxEvent)
-                    }
-                })
-                merged.sort((a, b) => timeToStamp(b.originTime, b.timeZone) - timeToStamp(a.originTime, a.timeZone))
-                this.history[source] = merged
+                this.history[source] = mergeCencHistory(this.cencHistoryCache)
             }
             else if(list.length > 0 || api === 'lipo' || source === 'jmaEqlist')
                 this.history[source] = list

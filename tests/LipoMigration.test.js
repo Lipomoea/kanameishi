@@ -745,6 +745,37 @@ test('CENC and CWA lists use new IDs/fields, preserve Wolfx merge, and replace e
     assert.equal(store.history.cencEqlist[0].id, 'wolfx:123')
 })
 
+test('CENC indexes all Lipo events at a timestamp and preserves unmatched Wolfx events in order', () => {
+    let parses = 0
+    const { store } = setup({ timeToStamp: (time, zone) => {
+        parses++
+        return timeToStamp(time, zone)
+    } })
+    const time = '2026-11-04 01:02:03'
+    const wolfx = (EventID, latitude, overrides = {}) => ({
+        EventID, time, type: 'reviewed', placeName: 'test',
+        latitude, longitude: '140', depth: '0', magnitude: '4.2', ...overrides,
+    })
+    store.setHistory('cencEqlist', [
+        event({ eventId: 'first' }),
+        event({ eventId: 'second', latitude: 33 }),
+        event({ eventId: 'invalid-lipo', originTime: 'invalid' }),
+    ], 'lipo')
+    parses = 0
+    store.setHistory('cencEqlist', {
+        No1: wolfx('matches-second', '33.0000000005'),
+        No2: wolfx('matches-first', '35'),
+        No3: wolfx('extra-1', '33.000000002'),
+        No4: wolfx('extra-2', '33.000000002'),
+        No5: wolfx('invalid-wolfx', '35', { time: 'invalid' }),
+    }, 'wolfx')
+    assert.equal(parses, 8)
+    assert.deepEqual(store.history.cencEqlist.map(item => item.id),
+        ['first', 'second', 'invalid-lipo', 'extra-1', 'extra-2', 'invalid-wolfx'])
+    assert.equal(store.history.cencEqlist[0], store.cencHistoryCache.lipo[0])
+    assert.equal(store.history.cencEqlist[3], store.cencHistoryCache.wolfx[2])
+})
+
 test('Wolfx JMA/CENC history skips empty EventID slots before parsing and replaces placeholder-only snapshots', () => {
     const { store } = setup()
     for(const source of ['jmaEqlist', 'cencEqlist']) {
