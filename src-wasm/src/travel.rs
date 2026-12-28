@@ -2,9 +2,10 @@ use std::f64::consts::PI;
 
 #[cfg(target_arch = "wasm32")]
 extern "C" {
-    fn sin(x: f64) -> f64;
-    fn cos(x: f64) -> f64;
-    fn atan2(y: f64, x: f64) -> f64;
+    // Distinct names prevent the linker from resolving these to Rust's libm.
+    fn js_sin(x: f64) -> f64;
+    fn js_cos(x: f64) -> f64;
+    fn js_atan2(y: f64, x: f64) -> f64;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,12 +23,12 @@ impl Point {
         let (a, b) = (radians(self.lat), radians(other.lat));
         #[cfg(target_arch = "wasm32")]
         // SAFETY: imports are pure Math functions on f64 values.
-        let (x, y, c) = unsafe { (sin(lat), sin(lng), cos(a) * cos(b)) };
+        let (x, y, c) = unsafe { (js_sin(lat), js_sin(lng), js_cos(a) * js_cos(b)) };
         #[cfg(not(target_arch = "wasm32"))]
         let (x, y, c) = (lat.sin(), lng.sin(), a.cos() * b.cos());
         let q = (x * x + c * (y * y)).clamp(0.0, 1.0);
         #[cfg(target_arch = "wasm32")]
-        let angle = unsafe { atan2(q.sqrt(), (1.0 - q).sqrt()) };
+        let angle = unsafe { js_atan2(q.sqrt(), (1.0 - q).sqrt()) };
         #[cfg(not(target_arch = "wasm32"))]
         let angle = q.sqrt().atan2((1.0 - q).sqrt());
         2.0 * 6371.0088 * angle

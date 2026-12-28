@@ -2,7 +2,9 @@
 //! synchronous call and reads the output before the next allocation.
 use std::cell::RefCell;
 mod model;
+mod scenario;
 mod scoring;
+mod search;
 mod travel;
 
 const ABI: u32 = 1;
@@ -51,4 +53,14 @@ pub extern "C" fn travel_times(depth: f64, distance: f64) {
         b.output
             .extend(b.tables.as_ref().unwrap().times(depth, distance));
     });
+}
+
+#[no_mangle]
+pub extern "C" fn solve() -> usize {
+    BUFFERS.with_borrow_mut(|b| {
+        let input = model::Input::read(&b.input);
+        b.output.clear();
+        search::solve(&input, b.tables.as_ref().unwrap(), &mut b.output);
+        b.output.len()
+    })
 }

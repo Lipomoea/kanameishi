@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createHypocenterWasm, wasmUrl } from '../../src/wasm/HypocenterWasm.js'
 import { archives, FindNiedHypocenter, stats, unpack } from './runtime.mjs'
 
 const dir = archives + '/independent-scenarios.local'
@@ -10,23 +12,27 @@ assert(selected.length)
 const repeats = Number(process.env.REPEATS || 3)
 assert(Number.isSafeInteger(repeats) && repeats > 0)
 
-function fit(sample, history) {
+const engine = await createHypocenterWasm(readFileSync(wasmUrl))
+function fit(sample, history, wasm = false) {
     const f = new FindNiedHypocenter(sample.inactive, geometry.adjacency, geometry.density, geometry.table)
     f.stationPickMap = new Map(sample.presentStations.map(id => [id, new Set()]))
     const previous = history ? sample.previousResults : null
     const maps = f.createPreviousWaveMaps(previous)
     const start = performance.now()
-    const result = f.findBestHypocenterWithEffectivePicks(sample.picks, sample.initial, maps, previous)
+    const result = wasm ? engine.solve(f, sample.picks, sample.initial, maps, previous)
+        : f.findBestHypocenterWithEffectivePicks(sample.picks, sample.initial, maps, previous)
     return { ms: performance.now() - start, result }
 }
 
 for(const sample of selected) for(const history of [false,true]) {
     const expected = fit(sample, history).result
-    const times = []
-    for(let i = 0; i < repeats; i++) {
-        const { ms, result } = fit(sample, history)
-        assert.deepStrictEqual(result, expected, sample.id)
-        times.push(ms)
+    assert.deepStrictEqual(fit(sample, history, true).result, expected)
+    const times = { js: [], wasm: [] }
+    for(let i = 0; i < repeats; i++) for(const key of i % 2 ? ['wasm', 'js'] : ['js', 'wasm']) {
+        const { ms, result } = fit(sample, history, key === 'wasm')
+        assert.deepStrictEqual(result, expected)
+        times[key].push(ms)
     }
-    console.log(JSON.stringify({ id: sample.id, picks: sample.picks.length, history, js: stats(times) }))
+    console.log(JSON.stringify({ id: sample.id, picks: sample.picks.length, history,
+        js: stats(times.js), wasm: stats(times.wasm), linearBytes: engine.exports.memory.buffer.byteLength }))
 }
