@@ -1,0 +1,58 @@
+// Load just the production solver and its pure helpers without Vue or a DOM.
+// Run with node --experimental-vm-modules from the checkout root.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { SourceTextModule } from 'node:vm'
+import { gunzipSync } from 'node:zlib'
+
+export const archives = 'etc/hypocenter/test'
+export const sha = bytes => createHash('sha256').update(bytes).digest('hex')
+export const read = file => readFileSync(file, 'utf8')
+export function unpack(file, hash) {
+    const bytes = readFileSync(file)
+    if(hash) assert.equal(sha(bytes), hash, file)
+    return JSON.parse(gunzipSync(bytes))
+}
+
+export const hashes = {}
+const modules = new Map()
+const source = file => {
+    const text = read(file)
+    hashes[file] = sha(text)
+    if(file !== 'src/utils/Utils.js') return text
+    return [
+        ['const EARTH_RADIUS_KM', 'export const formatNumber'],
+        ['export const exactRound', 'export const getCoordByDistanceBearing']
+    ].map(([a,b]) => {
+        const start = text.indexOf(a), end = text.indexOf(b, start)
+        assert(start >= 0 && end > start)
+        return text.slice(start, end)
+    }).join('\n')
+}
+
+function moduleFor(file) {
+    if(!modules.has(file)) modules.set(file, new SourceTextModule(source(file), { identifier: file }))
+    return modules.get(file)
+}
+export async function load(file) {
+    const mod = moduleFor(file)
+    if(mod.status === 'unlinked') await mod.link((name, parent) => {
+        const p = name.startsWith('@/') ? 'src/' + name.slice(2)
+            : path.posix.join(path.posix.dirname(parent.identifier), name)
+        return moduleFor(path.extname(p) ? p : p + '.js')
+    })
+    if(mod.status === 'linked') await mod.evaluate()
+    return mod.namespace
+}
+
+export const { FindNiedHypocenter } = await load('src/classes/NiedHypoInf.js')
+export const { FindPalertHypocenter } = await load('src/classes/PalertHypoInf.js')
+
+export function stats(values) {
+    const sorted = values.toSorted((a,b) => a-b)
+    const percentile = p => sorted[Math.ceil(p * sorted.length) - 1] || 0
+    return { n: values.length, mean: values.reduce((a,b) => a+b, 0) / (values.length || 1),
+        p50: percentile(.5), p95: percentile(.95), max: percentile(1) }
+}
