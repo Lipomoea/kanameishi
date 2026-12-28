@@ -37,7 +37,6 @@ const infHypoIcon = L.icon({
     iconAnchor: [20, 20]
 })
 const stationList = reactive([])
-const stationData = ref([])
 const stations = reactive([])
 const siteConfigId = ref('')
 let map
@@ -184,18 +183,19 @@ let updateStamp = null
 const isNiedHypoInfEnabled = () => 
     settingsStore.mainSettings.displaySeisNet.niedNet &&
     settingsStore.mainSettings.displaySeisNet.niedHypoInf
-const update = (frameStamp)=>{
-    if(stationList.length == stations.length && stations.length == stationData.value.length){
+const update = (frameStamp, intensity) => {
+    if(stationList.length === stations.length && stations.length === intensity.length) {
         const render = document.visibilityState === 'visible'
         if(!render) pendingRender = true
         updateStamp = frameStamp
         let maxLevel = -1
-        for(let i = 0; i < stationList.length; i++){
-            stations[i].update(stationData.value[i], updateStamp, render)
-            if(stations[i].level > maxLevel) maxLevel = stations[i].level
-        }
+        const possibleStations = []
+        stations.forEach((station, index) => {
+            station.update(intensity[index], updateStamp, render)
+            if(station.level > maxLevel) maxLevel = station.level
+            if(station.activity > 0) possibleStations.push(station)
+        })
         niedMaxShindo.value = getShindoFromLevel(maxLevel)
-        const possibleStations = stations.filter(station=>station.activity > 0);
         const activeStations = new Set();
         const inactiveStations = new Set();
         const checkedStations = new Set();
@@ -708,7 +708,6 @@ const commitFrame = frame => {
         return false
     }
     if(stationList.length !== stations.length || intensity.length !== stations.length) return false
-    stationData.value = intensity.split('')
     const timeDiff = latestFrameStamp === null || isFirstFrameAfterTimelineSwitch
         ? 0 : frameStamp - latestFrameStamp
     if(timeDiff > 1000) {
@@ -730,7 +729,7 @@ const commitFrame = frame => {
         })
         clearInferredHypocenters()
     }
-    update(frameStamp)
+    update(frameStamp, intensity)
     pendingStationFrame = null
     pendingTimelineSwitch = false
     latestFrameStamp = frameStamp

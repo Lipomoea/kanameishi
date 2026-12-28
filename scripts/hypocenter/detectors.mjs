@@ -69,11 +69,11 @@ const niedFactory = factory(`
     ${section(classes, 'export class NiedStation', 'export class KmaStation').replace('export ', '')}
     const statusStore = { isActive: { niedNet: false } }, stationList = roster
     const stations = roster.map((coords, id) => new NiedStation(null, id, coords, 'c', true))
-    const stationData = {}, niedUpdateTime = {}, niedMaxShindo = {}
+    const niedUpdateTime = {}, niedMaxShindo = {}
     const isNiedHypoInfEnabled = () => true, inFlightHypocenterRequestId = null
     let decimal = [0, 0], updateStamp
     ${section(nied, 'const activityThresArr1', 'const inferredHypocenterLabelOffset')}
-    ${section(nied, 'const update = (frameStamp)=>', 'const getHypocenterWorker =')}
+    ${section(nied, 'const update =', 'const getHypocenterWorker =')}
     ${section(nied, 'const chainActivate =', 'const renderAll =')}
     ${section(nied, 'const stationToInferredHypocenterSnapshot =', 'const postHypocenterUpdate =')}
     ${section(nied, 'const commitFrame =', 'onMounted(()=>')}

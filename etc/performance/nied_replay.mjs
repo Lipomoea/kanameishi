@@ -124,7 +124,7 @@ import { createHypocenterTriggerSnapshots } from '@/features/stations/Hypocenter
 import { niedSitePub } from '@/utils/NiedSitePub';
 import { exactRound, timeToStamp, getShindoFromLevel } from '@/utils/Utils';
 export function createDetector(roster, sensitivity) {
-    const stationList = structuredClone(roster.items), stations = reactive([]), stationData = ref([]);
+    const stationList = structuredClone(roster.items), stations = reactive([]);
     const settingsStore = reactive({ mainSettings: { displaySeisNet: { niedSensitivity: sensitivity } } });
     const statusStore = reactive({ isActive: { niedNet: false } });
     const document = { visibilityState: 'hidden' };
@@ -151,9 +151,8 @@ export function createDetector(roster, sensitivity) {
         stations, adjacency: adjStations4Hypo, stop,
         next(frame) {
             captured = null;
-            stationData.value = frame.intensity.split('');
             niedUpdateTime.value = frame.dataTime.slice(0, 19).replace('T', ' ');
-            update(timeToStamp(niedUpdateTime.value, 9));
+            update(timeToStamp(niedUpdateTime.value, 9), frame.intensity);
             return captured;
         }
     };

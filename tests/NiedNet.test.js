@@ -188,7 +188,10 @@ test('NIED retains an early station list and waits for the map before creating i
     assert.equal(app.stations.length, 2)
     assert.equal(app.builds.length, 1)
     assert.deepEqual(app.stations.map(station => [...station.latLng]), coordinates)
-    assert.equal(app.updates.length, 2)
+    assert.deepEqual(app.updates, [
+        { id: 0, intensity: 'a', timestamp: 1000 },
+        { id: 1, intensity: 'b', timestamp: 1000 },
+    ])
     assert.equal(app.provided.niedUpdateTime.value, '1970-01-01 09:00:01')
     assert.equal(app.pending(), null)
     assert.equal(app.commitFrame(app.frame()), false)

@@ -21,7 +21,6 @@ const setup = network => {
     const dependencies = {
         stations, stationList, document,
         siteConfigId: { value: 'test-roster' },
-        stationData: { value: [] },
         [`${network.toLowerCase()}UpdateTime`]: updateTime,
         niedMaxShindo: {}, tremMaxShindo: {},
         useStationCanvasRenderer: { value: false },
