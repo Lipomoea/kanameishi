@@ -1,3 +1,5 @@
+import travelTimes from '../utils/TravelTimes.js'
+
 // Use the host's trigonometry for identical rounding at JS phase/score boundaries.
 // No wasm-bindgen, shared memory or cross-origin isolation is required.
 export const wasmUrl = new URL('../../src-wasm/target/wasm32-unknown-unknown/release/hypocenter.wasm', import.meta.url)
@@ -18,6 +20,18 @@ class HypocenterWasm {
     constructor(exports) {
         if(exports.abi_version() !== 1) throw new Error('Incompatible hypocenter ABI')
         this.exports = exports
+        const tables = [travelTimes.jma2001, travelTimes.jb]
+        const size = tables.reduce((sum, { depths, distances }) => sum + 2 + depths.length +
+            distances.length + 2 * depths.length * distances.length, 0)
+        const buffer = this.input(size)
+        let offset = 0
+        for(const { depths, distances, p_times, s_times } of tables) {
+            for(const row of [[depths.length, distances.length], depths, distances, ...p_times, ...s_times]) {
+                buffer.set(row, offset)
+                offset += row.length
+            }
+        }
+        exports.init_tables()
     }
 
     input(length) {

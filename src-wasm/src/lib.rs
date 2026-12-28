@@ -1,6 +1,9 @@
 //! One instance per station worker. JS writes to the input slice before a
 //! synchronous call and reads the output before the next allocation.
 use std::cell::RefCell;
+mod model;
+mod scoring;
+mod travel;
 
 const ABI: u32 = 1;
 
@@ -8,6 +11,7 @@ const ABI: u32 = 1;
 struct Buffers {
     input: Vec<f64>,
     output: Vec<f64>,
+    tables: Option<travel::Tables>,
 }
 
 thread_local! {
@@ -30,4 +34,21 @@ pub extern "C" fn reserve_input(len: usize) -> *mut f64 {
 #[no_mangle]
 pub extern "C" fn output_ptr() -> *const f64 {
     BUFFERS.with_borrow(|b| b.output.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn init_tables() {
+    BUFFERS.with_borrow_mut(|b| {
+        b.tables = Some(travel::Tables::read(&b.input));
+        b.input = Vec::new();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn travel_times(depth: f64, distance: f64) {
+    BUFFERS.with_borrow_mut(|b| {
+        b.output.clear();
+        b.output
+            .extend(b.tables.as_ref().unwrap().times(depth, distance));
+    });
 }
