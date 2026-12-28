@@ -44,6 +44,20 @@ icon是《铃芽之旅》的草太さん（椅子形态）。
     ```
     例：[Ubuntu 22.04系统]下Tauri应用出现[xx语言字体乱码/托盘图标乱码/ElementPlus组件字体乱码]问题如何解决？
     ```
+## 本地构建
+
+Web 版和桌面版的 NIED、P-Alert 震源推算共用 Rust 编译的 WebAssembly 模块。构建环境需要 Node.js、pnpm、Rust 和 `wasm32-unknown-unknown` 目标。使用者无需安装 Rust。
+
+```sh
+rustup target add wasm32-unknown-unknown
+pnpm install
+pnpm build
+```
+
+`pnpm dev` 和 `pnpm build` 均会先编译 WASM。修改 Rust 源码后，可运行 `pnpm wasm:build` 并刷新页面。静态托管时请上传完整的 `dist/`，包括 `assets/` 中的 `.wasm` 文件。使用云端构建时也需要安装上述 Rust 目标。
+
+可用 `pnpm wasm:test` 检查两个台网的推算结果与 Worker 回退行为。详见[震源推算测试说明](scripts/hypocenter/README.md)。
+
 ## 数据来源
 * 地震预警（CEA/CWA/JMA）、地震信息（CENC）、地震列表（JMA）、海啸信息（JMA）、IP定位、NTP时间：[Wolfx Open API](https://wolfx.jp/zh/docs/open-api)（请注意参考接口文档）
 * 地震信息（JMA）：[P2PQuake](https://www.p2pquake.net/develop/json_api_v2/#/P2P%E5%9C%B0%E9%9C%87%E6%83%85%E5%A0%B1%20API/get_history)

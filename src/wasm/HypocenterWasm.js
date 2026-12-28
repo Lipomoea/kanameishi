@@ -105,7 +105,9 @@ class HypocenterWasm {
         for(const pick of picks) {
             const { stationId, pickId, latLng, triggerStamp, maxAscend } = pick
             if(!stations.has(stationId)) stations.set(stationId, stations.size)
-            if(!validPoint(latLng) || !finder.hasValidTriggerStamp(pick)) throw new Error('Invalid hypocenter pick')
+            // Malformed input uses the legacy rules for this fit only. Do not
+            // disable a healthy instance for subsequent frames.
+            if(!validPoint(latLng) || !finder.hasValidTriggerStamp(pick)) return null
             data[i++] = stations.get(stationId)
             data[i++] = latLng[0]
             data[i++] = latLng[1]
@@ -119,7 +121,7 @@ class HypocenterWasm {
         }
         data[i++] = inactive.length
         for(const station of inactive) {
-            if(!validPoint(station.latLng)) throw new Error('Invalid inactive station')
+            if(!validPoint(station.latLng)) return null
             data[i++] = station.latLng[0]
             data[i++] = station.latLng[1]
         }

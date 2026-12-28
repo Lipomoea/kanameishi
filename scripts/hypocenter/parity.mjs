@@ -64,4 +64,11 @@ for(const Base of [FindNiedHypocenter, FindPalertHypocenter]) {
         assert(result.pickResults.some(p => p.excludedReason === 'duplicate-phase'))
         compare(picks, center, result.previousResults)
     })
+
+    test(Base.name + ' a malformed coordinate falls back for one fit only', () => {
+        const picks = makePicks(8)
+        const invalid = picks.map((pick, i) => i ? pick : { ...pick, latLng: [NaN, 0] })
+        assert.equal(engine.solve(f, invalid, center), null)
+        assert(Number.isFinite(compare(picks, center, null).score))
+    })
 }

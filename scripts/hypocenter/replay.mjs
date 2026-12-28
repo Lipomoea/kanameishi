@@ -23,6 +23,7 @@ if(isMainThread) {
     const selected = jobs.filter(j => !process.argv[3] || process.argv.slice(3).includes(name(j)))
     assert(selected.length)
     const threads = Math.min(Number(process.env.REPLAY_THREADS || 4), selected.length)
+    assert(Number.isSafeInteger(threads) && threads > 0)
     const pool = Array.from({ length: threads }, () => ({ jobs: [], cost: 0 }))
     for(const job of selected) {
         const queue = pool.reduce((a,b) => a.cost <= b.cost ? a : b)
@@ -69,10 +70,20 @@ if(isMainThread) {
         const density = Base.calcStationDensityWeights(adjacency)
         const rows = [], updates = [], fits = [], differences = []
         const baseline = backend === 'js' ? null : JSON.parse(read(file(root + '/js', job)))
+        if(baseline) assert.equal(baseline.rows.length, frames.length)
+        let wasmCalls = 0
+        const checkedEngine = engine && {
+            solve(...args) {
+                const result = engine.solve(...args)
+                assert(result, 'Unexpected JS fallback in ' + key)
+                wasmCalls++
+                return result
+            }
+        }
         class Finder extends Base {
             constructor(...args) {
                 super(...args)
-                this.fitEngine = engine
+                this.fitEngine = checkedEngine
             }
             findBestHypocenterWithEffectivePicks(...args) {
                 const start = performance.now()
@@ -105,13 +116,17 @@ if(isMainThread) {
             rows.push(row)
             if(baseline) {
                 const expected = baseline.rows[i]
-                for(const field of ['input','display','state']) {
+                for(const field of ['stamp','input','display','state']) {
                     if(expected[field] !== row[field]) differences.push({key, i, stamp, field})
                 }
             }
         }
+        if(engine) {
+            assert.equal(wasmCalls, fits.length, key)
+            if(fits.length !== baseline.fits.length) differences.push({ key, field: 'fits' })
+        }
         const linearBytes = engine?.exports.memory.buffer.byteLength
-        const data = { key, hashes, rows, updates, fits, differences, memory: process.memoryUsage(), linearBytes }
+        const data = { key, hashes, rows, updates, fits, wasmCalls, differences, memory: process.memoryUsage(), linearBytes }
         writeFileSync(file(dir, job), JSON.stringify(data))
         console.log(key, rows.length, fits.length, differences.length, 'differences')
     }
