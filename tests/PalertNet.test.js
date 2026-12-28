@@ -13,8 +13,8 @@ const startStamp = 1700000000000
 const stationInfos = [{ station: 'first', lat: 23, lon: 121 }, { station: 'second', lat: 24, lon: 121 }]
 const layerSource = readFileSync(new URL('../src/classes/TaiwanSeisNetLayers.js', import.meta.url), 'utf8')
     .replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '')
-const TaiwanSeisNetLayers = new Function('shallowReactive', 'watch', 'exactRound', layerSource + '\nreturn TaiwanSeisNetLayers;')(
-    shallowReactive, watch, (value, digits) => Number(value.toFixed(digits))
+const TaiwanSeisNetLayers = new Function('computed', 'shallowReactive', 'watch', 'exactRound', layerSource + '\nreturn TaiwanSeisNetLayers;')(
+    computed, shallowReactive, watch, (value, digits) => Number(value.toFixed(digits))
 )
 const frameTime = timestamp => new Date(timestamp + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ')
 const settle = async () => { await Promise.resolve(); await nextTick() }
@@ -134,17 +134,23 @@ test('P-Alert reuses reactive stations until the roster changes and matches read
     const app = setup(context)
     app.status.map = app.map
     await app.receiveList()
+    const layers = app.provided.taiwanSeisNetLayers
     const original = app.stationArray.value
+    const combined = layers.getStations()
+    assert.equal(combined[0], original[0])
     assert.equal(original[0], app.stations.first)
     app.stations.first.holdLevel = 8
     await app.receiveFrame()
     assert.equal(app.provided.palertMaxShindo.value, '8')
     await app.refreshList()
     assert.equal(app.stationArray.value, original)
+    assert.equal(layers.getStations(), combined)
 
     await app.refreshList(stationInfos.toReversed(), 'replacement')
     const replacement = app.stationArray.value
     assert.notEqual(replacement, original)
+    assert.notEqual(layers.getStations(), combined)
+    assert.deepEqual(layers.getStations(), replacement)
     assert.equal(replacement[0], app.stations.second)
     assert.notEqual(replacement[0], original[1])
     assert.ok(original.every(station => station.terminated))
@@ -223,7 +229,9 @@ test('P-Alert anchors the shared grid by trigger peak and colors it by held leve
     const { first, second } = app.stations
     const layers = app.provided.taiwanSeisNetLayers
     const trem = reactive({ third: { isActive: true, latLng: [23.1, 121.1], level: 9 } })
-    layers.registerSource('trem', trem, station => station.level)
+    const unregisterTrem = layers.registerSource('trem', computed(() => Object.values(trem)), station => station.level)
+    const combined = layers.getStations()
+    assert.deepEqual(combined, [first, second, trem.third])
     Object.assign(first, { isActive: true, holdLevel: 10, maxLevel: 10 })
     Object.assign(second, { isActive: true, holdLevel: 6, maxLevel: 14 })
     await nextTick()
@@ -241,6 +249,20 @@ test('P-Alert anchors the shared grid by trigger peak and colors it by held leve
     trem.third.level = 11
     await nextTick()
     assert.deepEqual(layers.grids, [{ latLng: [23.1, 121.1], level: 11 }])
+    assert.equal(layers.getStations(), combined)
+
+    trem.third = { isActive: true, latLng: [23.1, 121.1], level: 12 }
+    await nextTick()
+    assert.notEqual(layers.getStations(), combined)
+    assert.equal(layers.getStations()[2], trem.third)
+    assert.equal(layers.grids[0].level, 12)
+    unregisterTrem()
+    await nextTick()
+    assert.deepEqual(layers.getStations(), [first, second])
+    assert.equal(layers.grids[0].level, 7)
+    app.stop()
+    await nextTick()
+    assert.deepEqual(layers.getStations(), [])
 })
 
 test('P-Alert draws inferred markers during pan and cancels pending replacements when disabled', async context => {

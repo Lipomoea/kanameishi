@@ -1,4 +1,4 @@
-import { shallowReactive, watch } from 'vue'
+import { computed, shallowReactive, watch } from 'vue'
 import { TaiwanStationCanvasLayer } from './StationCanvasLayer'
 import { TaiwanGridCanvasLayer } from './GridCanvasLayer'
 import { exactRound } from '@/utils/Utils'
@@ -10,6 +10,7 @@ export class TaiwanSeisNetLayers {
         this.sources = shallowReactive(new Map())
         this.map = null
         this.stationCanvasLayer = null
+        this.combinedStations = null
         this.gridCanvasLayer = null
         this.decimal = null
         this.grids = []
@@ -21,8 +22,8 @@ export class TaiwanSeisNetLayers {
         )
     }
 
-    registerSource(id, stations, getGridLevel, getOriginLevel = getGridLevel) {
-        const source = { stations, getGridLevel, getOriginLevel }
+    registerSource(id, stationArray, getGridLevel, getOriginLevel = getGridLevel) {
+        const source = { stationArray, getGridLevel, getOriginLevel }
         this.sources.set(id, source)
         this.syncLayers()
         this.redrawStations()
@@ -35,11 +36,14 @@ export class TaiwanSeisNetLayers {
     }
 
     getStations() {
-        return [...this.sources.values()].flatMap(source => Object.values(source.stations))
+        this.combinedStations ??= computed(() =>
+            [...this.sources.values()].flatMap(source => source.stationArray.value)
+        )
+        return this.combinedStations.value
     }
 
     getGridPoints() {
-        return [...this.sources.values()].flatMap(source => Object.values(source.stations)
+        return [...this.sources.values()].flatMap(source => source.stationArray.value
             .filter(station => station.isActive)
             .map(station => ({
                 latLng: [...station.latLng],
@@ -112,6 +116,7 @@ export class TaiwanSeisNetLayers {
         if(this.stationCanvasLayer) this.stationCanvasLayer.remove()
         if(this.gridCanvasLayer) this.gridCanvasLayer.remove()
         this.stationCanvasLayer = null
+        this.combinedStations = null
         this.gridCanvasLayer = null
     }
 

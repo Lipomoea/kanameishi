@@ -46,7 +46,7 @@ const stations = reactive({})
 const stationArray = computed(() => Object.values(stations))
 const taiwanSeisNetLayers = inject('taiwanSeisNetLayers')
 const unregisterSource = taiwanSeisNetLayers.registerSource(
-    'palert', stations, station => station.holdLevel, station => station.maxLevel
+    'palert', stationArray, station => station.holdLevel, station => station.maxLevel
 )
 let detectionAdjStations = {}
 let stationVersion = ''

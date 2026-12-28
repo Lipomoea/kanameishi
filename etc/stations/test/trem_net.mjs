@@ -92,11 +92,16 @@ const Http = { get(url, options) {
 const intervals = new Map(), timeouts = new Map()
 let timerId = 0, redraws = 0, unregistered = false
 const document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }
+let registeredStations
 const provided = {
     tremMaxShindo: ref('?'), tremUpdateTime: ref(null), tremPeriodMaxShindo: ref('?'), tremPeriodBarClass: ref('gray'),
     handleTempEqlists() {},
     taiwanSeisNetLayers: {
-        registerSource() { return () => { unregistered = true } },
+        registerSource(id, stationArray) {
+            assert.equal(id, 'trem')
+            registeredStations = stationArray
+            return () => { unregistered = true }
+        },
         redrawStations() { redraws++ }
     }
 }
@@ -135,6 +140,7 @@ let app
 try {
     app = scope.run(() => setup(...Object.values(imports)))
     mounted.forEach(fn => fn())
+    assert.deepEqual(registeredStations.value, [])
     const first = connections[0]
     assert.equal(first.url, sources[0].url, 'Old lb-1 selection uses the first supplied source')
     assert.equal(intervals.size, 0, 'Realtime does not HTTP-poll')
@@ -145,6 +151,8 @@ try {
     first.emit(frame(base - 1000, { '1A50B18': { i: 6, alert: 1 } }))
     requests[0].resolve(csv)
     await settle()
+    const originalStations = registeredStations.value
+    assert.deepEqual(originalStations, Object.values(app.stations))
     assert.equal(app.stations['1A50B18'].intensity, 2.6, 'A frame arriving before metadata is applied after it loads')
     assert.equal(provided.tremUpdateTime.value, base, 'Applying the newest cached frame advances update time')
     assert.equal(app.stations['1A50B18'].isActive, true)
@@ -192,10 +200,15 @@ try {
     document.visibilityState = 'visible'
     app.handleVisibilityChange()
     assert(redraws > beforeHidden)
+    assert.equal(registeredStations.value, originalStations)
     const refresh = runTimeout(10 * 60 * 1000)
     requests.at(-1).resolve(csv + '3,NEW,24,121,1,100,3,2026-02-16,1\n')
     await refresh
     await settle()
+    const refreshedStations = registeredStations.value
+    assert.notEqual(refreshedStations, originalStations)
+    assert.deepEqual(refreshedStations, Object.values(app.stations))
+    assert.ok(originalStations.every(station => station.map === null))
     assert.equal(connections.length, 1, 'Roster refresh retains the SSE connection')
     assert.equal(app.stations.NEW.intensity, 1.2)
     first.emit(frame(base + 3000, { NEW: { i: 2.2, alert: 1 } }))
@@ -204,6 +217,7 @@ try {
     const badList = runTimeout(10 * 60 * 1000)
     requests.at(-1).resolve('<html>upstream unavailable</html>')
     await badList
+    assert.equal(registeredStations.value, refreshedStations)
     assert.equal(Object.keys(app.stations).length, 3, 'Failed list parsing retains the roster')
     console.log('PASS early frames, numeric alerts, missing data, visibility and roster refresh')
 
@@ -297,6 +311,8 @@ try {
     assert.equal(unregistered, true)
     assert.equal(status.isActive.tremNet, false)
     assert.deepEqual(Object.keys(app.stations), [])
+    assert.deepEqual(registeredStations.value, [])
+    assert.ok(refreshedStations.every(station => station.map === null))
     assert.equal(intervals.size, 0)
     assert.equal(timeouts.size, 0)
     console.log('PASS teardown closes SSE, aborts requests and releases station layers')

@@ -28,8 +28,9 @@ const useStationCanvasRenderer = computed(() => !settingsStore.advancedSettings.
 const stationList = reactive({})
 let stationFrame
 const stations = reactive({})
+const stationArray = computed(() => Object.values(stations))
 const taiwanSeisNetLayers = inject('taiwanSeisNetLayers')
-const unregisterSource = taiwanSeisNetLayers.registerSource('trem', stations, station => station.level)
+const unregisterSource = taiwanSeisNetLayers.registerSource('trem', stationArray, station => station.level)
 let map
 let mounted = false
 let stopped = false
@@ -68,24 +69,24 @@ const currentMaxShindo = computed(()=>{
     else if(currentMaxLevel <= 19) return 6
     else return 7
 })
-const activeLevels = computed(() => Object.values(stations)
+const activeLevels = computed(() => stationArray.value
     .filter(station => station.isActive)
     .map(station => station.level))
 let pendingRender = false
 const update = ()=>{
-    if(!stationFrame || stationFrame.generation !== requestGeneration || Object.keys(stations).length === 0) return false
+    if(!stationFrame || stationFrame.generation !== requestGeneration || stationArray.value.length === 0) return false
     const render = document.visibilityState === 'visible'
     if(!render) pendingRender = true
     let maxInst = -3.1
-    Object.keys(stations).forEach(id=>{
-        const data = stationFrame.data[id]
+    stationArray.value.forEach(station => {
+        const data = stationFrame.data[station.id]
         if(Number.isFinite(data?.i) && data.i > -3){
             const alert = !!data.alert
             const intensity = data.i
-            stations[id].update(intensity, alert, render)
+            station.update(intensity, alert, render)
             if(intensity > maxInst) maxInst = intensity
         }
-        else stations[id].update(-3.1, false, render)
+        else station.update(-3.1, false, render)
     })
     if(render && useStationCanvasRenderer.value) renderAll()
     tremMaxShindo.value = getShindoFromInstShindo(maxInst)
@@ -99,8 +100,12 @@ const renderAll = ()=>{
         taiwanSeisNetLayers.redrawStations()
         return
     }
-    Object.keys(stations).forEach(id=>{
-        stations[id].render()
+    stationArray.value.forEach(station => station.render())
+}
+const clearStations = () => {
+    stationArray.value.forEach(station => {
+        station.terminate()
+        delete stations[station.id]
     })
 }
 const clearReactiveObject = (obj) => {
@@ -213,10 +218,7 @@ watch(()=>statusStore.map, newVal=>{
         map.on('zoomend', renderAll)
         unwatchStationList = watch(stationList, newVal=>{
             if(Object.keys(newVal).length > 0){
-                Object.keys(stations).forEach(id=>{
-                    stations[id].terminate()
-                    delete stations[id]
-                })
+                clearStations()
                 Object.keys(newVal).forEach(id=>{
                     const info = newVal[id].info.slice(-1)[0]
                     const latLng = [info.lat, info.lon]
@@ -327,10 +329,7 @@ onBeforeUnmount(()=>{
         map.off('zoomend', renderAll)
     }
     unregisterSource()
-    Object.keys(stations).forEach(id=>{
-        stations[id].terminate()
-        delete stations[id]
-    })
+    clearStations()
     statusStore.isActive.tremNet = false
 })
 </script>
