@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, shallowReactive, watch } from 'vue'
+import { compareFloat } from '../src/utils/Rounding.js'
 import * as adjacency from '../src/features/stations/StationAdjacency.js'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
 import { summarizePicks, useHypocenterGraphs } from '../src/features/stations/HypocenterGraphs.js'
@@ -88,7 +89,7 @@ const setup = context => {
     }
     const state = scope.run(() => new Function(...Object.keys(dependencies), source + `
         return {
-            stations, stationList, fetchStationList, fetchRealtimeData, renderInferredHypocenters,
+            stations, stationList, stationArray, fetchStationList, fetchRealtimeData, renderInferredHypocenters,
             pending: () => pendingStationFrame,
         };
     `)(...Object.values(dependencies)))
@@ -128,6 +129,92 @@ const setup = context => {
         },
     }
 }
+
+test('P-Alert reuses reactive stations until the roster changes and matches readings by ID', async context => {
+    const app = setup(context)
+    app.status.map = app.map
+    await app.receiveList()
+    const original = app.stationArray.value
+    assert.equal(original[0], app.stations.first)
+    app.stations.first.holdLevel = 8
+    await app.receiveFrame()
+    assert.equal(app.provided.palertMaxShindo.value, '8')
+    await app.refreshList()
+    assert.equal(app.stationArray.value, original)
+
+    await app.refreshList(stationInfos.toReversed(), 'replacement')
+    const replacement = app.stationArray.value
+    assert.notEqual(replacement, original)
+    assert.equal(replacement[0], app.stations.second)
+    assert.notEqual(replacement[0], original[1])
+    assert.ok(original.every(station => station.terminated))
+    await app.receiveFrame(startStamp + 1000, { first: 100, second: 0 }, { first: 5, second: 0 })
+    assert.deepEqual(app.updates.slice(2).map(({ id, pga, pgv }) => [id, pga, pgv]), [
+        ['second', 0, 0], ['first', 100, 5],
+    ])
+    assert.equal(app.stationArray.value, replacement)
+})
+
+const createStation = (palertLevelHold = 1) => {
+    const source = readFileSync(new URL('../src/classes/StationClasses.js', import.meta.url), 'utf8')
+    const code = source.slice(source.indexOf('class PalertStation'), source.indexOf('export class TremStation'))
+    const displaySeisNet = { palertLevelHold }
+    const Station = new Function('settingsStore', 'markRaw', 'getShindoFromLevel', 'compareFloat',
+        code + '\nreturn PalertStation;')({ mainSettings: { displaySeisNet } }, markRaw, String, compareFloat)
+    const station = reactive(new Station({}, 'first', [23, 121], true))
+    const update = (second, level, missing = 0) =>
+        station.update({ timestamp: startStamp + second * 1000, pga: 1, pgv: null, level }, missing)
+    return { station, displaySeisNet, update }
+}
+
+test('P-Alert keeps the 12-sample activity and 60-sample peak windows across gaps', () => {
+    const { station, update } = createStation()
+    update(0, 10)
+    update(11, 5, 10)
+    assert.equal(station.activity, 2)
+    assert.equal(station.holdLevel, 5)
+    assert.deepEqual(station.recentData[1], { timestamp: startStamp + 10000, pga: null, pgv: null, level: -1 })
+    update(12, 5)
+    assert.equal(station.activity, 0)
+    update(59, 6, 46)
+    assert.equal(station.recentMaxLevel, 10)
+    assert.equal(station.activity, 0.2)
+    update(60, 7)
+    assert.equal(station.recentMaxLevel, 7)
+    assert.equal(station.activity, 0.5)
+    update(60, 20)
+    update(50, 20)
+    assert.equal(station.recentData.length, 60)
+    assert.equal(station.recentData[0].level, 7)
+    update(121, 3, 60)
+    assert.equal(station.recentData.length, 60)
+    assert.equal(station.recentData.at(-1).timestamp, startStamp + 62000)
+    assert.equal(station.activity, 0)
+    assert.equal(station.recentMaxLevel, 3)
+})
+
+test('P-Alert includes the exact hold boundary and recalculates by timestamp on settings changes', () => {
+    const { station, displaySeisNet, update } = createStation(3)
+    update(0, 9)
+    update(2, 8, 1)
+    assert.equal(station.holdLevel, 9)
+    assert.equal(station.activity, 1.5)
+    update(2.1, 3)
+    assert.equal(station.holdLevel, 8)
+    displaySeisNet.palertLevelHold = 1
+    station.updateHoldLevel()
+    assert.equal(station.holdLevel, 3)
+    displaySeisNet.palertLevelHold = 60
+    station.updateHoldLevel()
+    assert.equal(station.holdLevel, 9)
+    station.clearHistory()
+    assert.equal(station.holdLevel, -1)
+    assert.equal(station.recentMaxLevel, -1)
+    assert.equal(station.activity, 0)
+    update(0, 8)
+    assert.equal(station.activity, 1)
+    assert.equal(station.holdLevel, 8)
+})
 
 test('P-Alert anchors the shared grid by trigger peak and colors it by held level', async context => {
     const app = setup(context)

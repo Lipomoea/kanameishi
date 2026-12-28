@@ -92,11 +92,11 @@ const palertFactory = factory(`
     ${section(classes, 'export class PalertStation', 'export class TremStation').replace('export ', '')}
     const stations = Object.fromEntries(Object.entries(roster).map(([id, s]) =>
         [id, new PalertStation(null, id, s.latLng, true)]))
+    const stationArray = { value: Object.values(stations) }
     const palertUpdateTime = {}, stampToTime = x => x, isHypocenterEnabled = { value: true }
-    const updateMaxShindo = () => {}, updateInferredHypocentersInWorker = u => { lastUpdate = u }
+    const palertMaxShindo = {}, updateInferredHypocentersInWorker = u => { lastUpdate = u }
     ${section(palert, 'const normalizeMeasurement =', 'const parseTimestamp =')}
-    ${section(palert, 'const chainActivate =', 'const updateMaxShindo =')}
-    ${section(palert, 'const commitFrame =', 'const getHypocenterWorker =')}
+    ${section(palert, 'const chainActivate =', 'const getHypocenterWorker =')}
     return frame => {
         const timestamp = frame.second * 1000
         advance(timestamp)

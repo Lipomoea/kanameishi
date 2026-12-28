@@ -20,6 +20,7 @@ const setup = network => {
     const failures = { enabled: false }
     const dependencies = {
         stations, stationList, document,
+        stationArray: { get value() { return Object.values(stations) } },
         siteConfigId: { value: 'test-roster' },
         [`${network.toLowerCase()}UpdateTime`]: updateTime,
         niedMaxShindo: {}, tremMaxShindo: {},
@@ -61,7 +62,7 @@ const setup = network => {
     `)(...Object.values(dependencies))
     const addStation = () => {
         const station = {
-            level: 0, activity: 0, isActive: false, recentLevel: [], maxRecentLength: 60,
+            id: 'station', level: 0, activity: 0, isActive: false, recentLevel: [], maxRecentLength: 60,
             update(...args) {
                 if(failures.enabled) throw new Error('station update failed')
                 updates.push({ args, previousTime: updateTime.value })

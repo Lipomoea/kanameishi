@@ -43,6 +43,7 @@ const isHypocenterEnabled = computed(() => settingsStore.mainSettings.displaySei
 
 const stationList = reactive([])
 const stations = reactive({})
+const stationArray = computed(() => Object.values(stations))
 const taiwanSeisNetLayers = inject('taiwanSeisNetLayers')
 const unregisterSource = taiwanSeisNetLayers.registerSource(
     'palert', stations, station => station.holdLevel, station => station.maxLevel
@@ -79,7 +80,7 @@ const handleVisibilityChange = () => {
         renderAll()
     }
 }
-const activeStations = computed(() => Object.values(stations).filter(station => station.isActive))
+const activeStations = computed(() => stationArray.value.filter(station => station.isActive))
 const activeLevels = computed(() => activeStations.value.map(station => station.holdLevel))
 const currentMaxShindo = computed(() => {
     const currentMaxLevel = Math.max(...activeStations.value.map(station => station.recentMaxLevel), -1)
@@ -148,7 +149,7 @@ const detectActiveStations = () => {
         default:
             return activeStations
     }
-    const possibleStations = Object.values(stations).filter(station => station.activity > 0)
+    const possibleStations = stationArray.value.filter(station => station.activity > 0)
     possibleStations.forEach(station => {
         if(!activeStations.has(station)) {
             if(station.isActive && station.level >= 10 && hasValidTriggerStamp(station)) {
@@ -169,14 +170,15 @@ const detectActiveStations = () => {
     return activeStations
 }
 const updateMaxShindo = () => {
-    const maxLevel = Math.max(...Object.values(stations).map(station => station.holdLevel), -1)
+    let maxLevel = -1
+    for(const station of stationArray.value) maxLevel = Math.max(maxLevel, station.holdLevel)
     palertMaxShindo.value = getShindoFromLevel(maxLevel)
 }
 const commitFrame = (frameStamp, pgaData, pgvData, generation) => {
     if(stopped || generation != requestGeneration) return false
     const isFirstFrameAfterTimelineSwitch = pendingTimelineSwitch
     if(!isFirstFrameAfterTimelineSwitch && latestFrameStamp !== null && frameStamp <= latestFrameStamp) return false
-    if(Object.keys(stations).length === 0) {
+    if(stationArray.value.length === 0) {
         if(!pendingStationFrame || frameStamp >= pendingStationFrame.timestamp) {
             pendingStationFrame = { timestamp: frameStamp, pgaData, pgvData, generation }
         }
@@ -189,17 +191,18 @@ const commitFrame = (frameStamp, pgaData, pgvData, generation) => {
         ? 0
         : Math.min(Math.max(Math.round((frameStamp - latestFrameStamp) / 1000) - 1, 0), 60)
     if(isFirstFrameAfterTimelineSwitch) {
-        Object.values(stations).forEach(station => {
+        stationArray.value.forEach(station => {
             station.isActive = false
             clearTimeout(station.activeTimer)
         })
     }
 
-    Object.keys(stations).forEach(id => {
+    stationArray.value.forEach(station => {
+        const id = station.id
         const pga = normalizeMeasurement(pgaData[id])
         const pgv = pgvData ? normalizeMeasurement(pgvData[id]) : null
         const level = getPalertLevelFromPgaPgv(pga, pgv)
-        stations[id].update({ timestamp: frameStamp, pga, pgv, level }, missingSeconds, render)
+        station.update({ timestamp: frameStamp, pga, pgv, level }, missingSeconds, render)
     })
 
     pendingStationFrame = null
@@ -218,8 +221,7 @@ const commitFrame = (frameStamp, pgaData, pgvData, generation) => {
 }
 const updateHypocenters = () => {
     if(!isHypocenterEnabled.value || pendingTimelineSwitch) return
-    const currentStations = Object.values(stations)
-    updateInferredHypocentersInWorker(createPalertHypocenterUpdate(currentStations, latestFrameStamp))
+    updateInferredHypocentersInWorker(createPalertHypocenterUpdate(stationArray.value, latestFrameStamp))
 }
 const getHypocenterWorker = () => {
     if(hypocenterWorker) return hypocenterWorker
@@ -483,7 +485,7 @@ const clearTimelineState = (render = true) => {
     palertPeriodMaxShindo.value = '?'
     palertPeriodBarClass.value = 'gray'
     statusStore.isActive.palertNet = false
-    Object.values(stations).forEach(station => station.clearHistory(render))
+    stationArray.value.forEach(station => station.clearHistory(render))
     if(render && useStationCanvasRenderer.value) renderAll()
 }
 const scheduleTimelineSwitch = () => {
@@ -493,7 +495,7 @@ const scheduleTimelineSwitch = () => {
     requestGeneration++
     pendingTimelineSwitch = true
     frameQueue.reset()
-    Object.values(stations).forEach(station => station.clearRecentData())
+    stationArray.value.forEach(station => station.clearRecentData())
 }
 let fetchStationTimer, requestInterval
 const isValidStationInfo = info => typeof info?.station === 'string' && info.station.length > 0 &&
@@ -529,7 +531,7 @@ const renderAll = () => {
         taiwanSeisNetLayers.redrawStations()
         return
     }
-    Object.values(stations).forEach(station => station.render())
+    stationArray.value.forEach(station => station.render())
 }
 
 onMounted(() => {
@@ -546,12 +548,12 @@ unwatchMap = watch(() => statusStore.map, newVal => {
     map.on('zoomend', renderAll)
     unwatchStationList = watch(stationList, newVal => {
         if(newVal.length === 0) return
-        const initialFrame = Object.keys(stations).length === 0 &&
+        const initialFrame = stationArray.value.length === 0 &&
             pendingStationFrame?.generation === requestGeneration ? pendingStationFrame : null
         requestGeneration++
         pendingTimelineSwitch = false
         clearTimelineState(false)
-        Object.values(stations).forEach(station => station.terminate())
+        stationArray.value.forEach(station => station.terminate())
         clearReactiveObject(stations)
         newVal.forEach(info => {
             if(!isValidStationInfo(info)) return
@@ -590,7 +592,7 @@ unwatchMap = watch(() => statusStore.map, newVal => {
     )
     unwatchHold = watch(() => settingsStore.mainSettings.displaySeisNet.palertLevelHold, () => {
         const render = document.visibilityState === 'visible'
-        Object.values(stations).forEach(station => station.updateHoldLevel(render))
+        stationArray.value.forEach(station => station.updateHoldLevel(render))
         updateMaxShindo()
         if(render && useStationCanvasRenderer.value) renderAll()
     })
@@ -668,7 +670,7 @@ onBeforeUnmount(() => {
         map.off('zoomend', renderAll)
     }
     unregisterSource()
-    Object.values(stations).forEach(station => station.terminate())
+    stationArray.value.forEach(station => station.terminate())
     clearReactiveObject(stations)
     palertUpdateTime.value = '1970-01-01 08:00:00'
     palertMaxShindo.value = '?'

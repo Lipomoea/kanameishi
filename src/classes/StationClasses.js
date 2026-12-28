@@ -241,16 +241,23 @@ export class PalertStation {
         this.pga = data.pga
         this.pgv = data.pgv
         this.level = data.level
-        const missingData = Array.from({ length: Math.min(missingSeconds, this.recentSeconds) }, (_, index) => ({
-            timestamp: data.timestamp - (index + 1) * 1000,
-            pga: null,
-            pgv: null,
-            level: -1,
-        }))
         const recentData = this.recentData
-        recentData.unshift({ ...data }, ...missingData)
-        recentData.splice(this.recentSeconds)
-        this.recentMaxLevel = Math.max(...recentData.map(data => data.level).filter(Number.isFinite), -1)
+        if(missingSeconds > 0) {
+            const missingData = Array.from({ length: Math.min(missingSeconds, this.recentSeconds - 1) }, (_, index) => ({
+                timestamp: data.timestamp - (index + 1) * 1000,
+                pga: null,
+                pgv: null,
+                level: -1,
+            }))
+            recentData.unshift(...missingData)
+        }
+        recentData.unshift({ ...data })
+        if(recentData.length > this.recentSeconds) recentData.length = this.recentSeconds
+        let recentMaxLevel = -1
+        for(const sample of recentData) {
+            if(Number.isFinite(sample.level) && sample.level > recentMaxLevel) recentMaxLevel = sample.level
+        }
+        this.recentMaxLevel = recentMaxLevel
         this.activity = this.calcActivity()
         this.completedPick = null
         // Advance missing seconds before the current sample, so a gap cannot revive a closed pick.
@@ -261,8 +268,10 @@ export class PalertStation {
         this.updateHoldLevel(render)
     }
     calcActivity(){
-        const recentData = this.recentData.slice(0, this.activitySeconds)
-        const maxLevel = Math.max(...recentData.map(data => data.level), -1)
+        const recentData = this.recentData
+        const length = Math.min(recentData.length, this.activitySeconds)
+        let maxLevel = -1
+        for(let i = 0; i < length; i++) maxLevel = Math.max(maxLevel, recentData[i].level)
         if(maxLevel >= 10) return 2
         if(maxLevel >= 9) return 1.5
         if(maxLevel >= 8) return 1
@@ -379,12 +388,12 @@ export class PalertStation {
         const recentData = this.recentData
         const latestTimestamp = recentData[0]?.timestamp
         const earliestTimestamp = latestTimestamp - (holdSeconds - 1) * 1000
-        const holdLevel = Math.max(
-            ...recentData
-                .filter(data => data.timestamp >= earliestTimestamp && data.timestamp <= latestTimestamp)
-                .map(data => data.level),
-            -1
-        )
+        let holdLevel = -1
+        // History is newest first, including placeholders for missing seconds.
+        for(const sample of recentData) {
+            if(!(sample.timestamp >= earliestTimestamp)) break
+            if(sample.timestamp <= latestTimestamp) holdLevel = Math.max(holdLevel, sample.level)
+        }
         if(holdLevel == this.holdLevel) return
         this.holdLevel = holdLevel
         this.shindo = getShindoFromLevel(this.holdLevel)
