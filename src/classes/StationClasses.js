@@ -384,16 +384,11 @@ export class PalertStation {
             this.consecutiveMissingCount < 3
     }
     updateHoldLevel(render = true){
-        const holdSeconds = settingsStore.mainSettings.displaySeisNet.palertLevelHold
+        // Missing seconds already occupy one frame each in the newest-first history.
         const recentData = this.recentData
-        const latestTimestamp = recentData[0]?.timestamp
-        const earliestTimestamp = latestTimestamp - (holdSeconds - 1) * 1000
+        const length = Math.min(recentData.length, settingsStore.mainSettings.displaySeisNet.palertLevelHold)
         let holdLevel = -1
-        // History is newest first, including placeholders for missing seconds.
-        for(const sample of recentData) {
-            if(!(sample.timestamp >= earliestTimestamp)) break
-            if(sample.timestamp <= latestTimestamp) holdLevel = Math.max(holdLevel, sample.level)
-        }
+        for(let i = 0; i < length; i++) holdLevel = Math.max(holdLevel, recentData[i].level)
         if(holdLevel == this.holdLevel) return
         this.holdLevel = holdLevel
         this.shindo = getShindoFromLevel(this.holdLevel)

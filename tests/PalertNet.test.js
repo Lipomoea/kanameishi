@@ -199,13 +199,13 @@ test('P-Alert keeps the 12-sample activity and 60-sample peak windows across gap
     assert.equal(station.recentMaxLevel, 3)
 })
 
-test('P-Alert includes the exact hold boundary and recalculates by timestamp on settings changes', () => {
-    const { station, displaySeisNet, update } = createStation(3)
+test('P-Alert counts missing frames in the hold window and recalculates when the setting changes', () => {
+    const { station, displaySeisNet, update } = createStation(5)
     update(0, 9)
-    update(2, 8, 1)
+    update(4.1, 8, 3)
     assert.equal(station.holdLevel, 9)
     assert.equal(station.activity, 1.5)
-    update(2.1, 3)
+    update(5.1, 3)
     assert.equal(station.holdLevel, 8)
     displaySeisNet.palertLevelHold = 1
     station.updateHoldLevel()
@@ -219,6 +219,18 @@ test('P-Alert includes the exact hold boundary and recalculates by timestamp on 
     assert.equal(station.activity, 0)
     update(0, 8)
     assert.equal(station.activity, 1)
+    assert.equal(station.holdLevel, 8)
+})
+
+test('P-Alert counts each accepted sub-second update as one frame in the hold window', () => {
+    const { station, update } = createStation(5)
+    update(0, 9)
+    update(0.5, 8)
+    update(1, 3)
+    update(2, 3)
+    update(3, 3)
+    assert.equal(station.holdLevel, 9)
+    update(4, 3)
     assert.equal(station.holdLevel, 8)
 })
 
