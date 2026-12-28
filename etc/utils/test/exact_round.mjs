@@ -1,15 +1,6 @@
 // node etc/utils/test/exact_round.mjs
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-
-// Exercise the production helper without loading the app's stores, map data or native APIs.
-const source = readFileSync(new URL('../../../src/utils/Utils.js', import.meta.url), 'utf8')
-const start = source.indexOf('export const exactRound =')
-const end = source.indexOf('export const getCoordByDistanceBearing =', start)
-assert(start >= 0 && end > start)
-const { exactRound, compareFloat } = new Function(
-    source.slice(start, end).replace(/^export /gm, '') + '\nreturn { exactRound, compareFloat };'
-)()
+import { exactRound, compareFloat } from '../../../src/utils/Rounding.js'
 
 for (const [input, digit, expected] of [
     [1.005, 2, 1.01], [2.675, 2, 2.68],

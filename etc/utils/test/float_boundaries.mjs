@@ -1,22 +1,13 @@
 // node etc/utils/test/float_boundaries.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { calcDistanceKm, EARTH_RADIUS_KM } from '../../../src/utils/Geo.js'
+import { selectTravelTimeTable } from '../../../src/utils/WaveTravel.js'
+import { exactRound } from '../../../src/utils/Rounding.js'
 import { getCalculationParameters } from '../../../src/utils/EarthquakeParameters.js'
 
 const read = name => readFileSync(new URL(`../../../${name}`, import.meta.url), 'utf8')
-const section = (source, start, end) => {
-    const from = source.indexOf(start), to = source.indexOf(end, from)
-    assert(from >= 0 && to > from, `Missing section: ${start}`)
-    return source.slice(from, to)
-}
 const withoutImports = source => source.replace(/^import .*\r?\n/gm, '').replace(/^export /gm, '')
-const utils = read('src/utils/Utils.js')
-const { exactRound, compareFloat, calcDistanceKm, calcLngDiff } = new Function(
-    withoutImports(section(utils, 'const EARTH_RADIUS_KM', 'export const calcBearingDeg')) +
-    withoutImports(section(utils, 'export const exactRound', 'export const getCoordByDistanceBearing')) +
-    '\nreturn { exactRound, compareFloat, calcDistanceKm, calcLngDiff };'
-)()
-
 const earthHalfCircumference = Math.PI * 6371.0088
 assert.equal(calcDistanceKm([23.8, 120], [23.8, 120]), 0)
 for(const [from, to] of [
@@ -36,29 +27,29 @@ for(const longitude of [179.99, 179.999, 179.9999]) {
 assert(Number.isNaN(calcDistanceKm([NaN, 0], [0, 0])))
 console.log('PASS coincident, ordinary, antipodal and near-antipodal distances')
 
-const profile = new Function('travelTimes', withoutImports(read('src/classes/NiedHypocenterProfile.js')) +
-    '\nreturn niedHypocenterProfile;')({})
-const Finder = new Function('compareFloat', 'calcLngDiff', withoutImports(read('src/classes/FindHypocenter.js')) +
-    '\nreturn FindHypocenter;')(compareFloat, calcLngDiff)
+const profile = new Function('selectTravelTimeTable', withoutImports(read('src/classes/NiedHypocenterProfile.js')) +
+    '\nreturn niedHypocenterProfile;')(selectTravelTimeTable)
+const Finder = new Function('exactRound', 'calcDistanceKm', withoutImports(read('src/classes/FindHypocenter.js')) +
+    '\nreturn FindHypocenter;')(exactRound, calcDistanceKm)
 const finder = Object.assign(Object.create(Finder.prototype), { parameters: profile.parameters })
 const stamp = 1788880000000
-const matchesAssociatedEewHypocenter = new Function('compareFloat', 'calcLngDiff', 'timeToStamp',
+const matchesAssociatedEewHypocenter = new Function('exactRound', 'calcDistanceKm', 'timeToStamp',
     withoutImports(read('src/features/eew/EewNetworkRelations.js')) + '\nreturn matchesAssociatedEewHypocenter;'
-)(compareFloat, calcLngDiff, () => stamp)
+)(exactRound, calcDistanceKm, () => stamp)
 const matchers = [['niedNet', 'jmaEew'], ['palertNet', 'cwaEew']].map(([networkSource, eventSource]) => ({
     eventSource,
     match: (result, message) => matchesAssociatedEewHypocenter(networkSource, result, message)
 }))
-for(const axis of ['lat', 'lng']) {
-    for(const delta of [-1e-9, 0, 1e-9]) {
-        const first = { originStamp: stamp, hypocenter: { lat: 31.7, lng: 127.7, depth: 10 } }
-        const second = { originStamp: stamp, hypocenter: { ...first.hypocenter, [axis]: first.hypocenter[axis] + 1 + delta } }
-        const expected = delta <= 0
-        assert.equal(finder.canMergeClusterResults(first, second), expected, `${axis} cluster boundary ${delta}`)
-        for(const { match, eventSource } of matchers) {
-            assert.equal(match(first, { source: eventSource, ...second.hypocenter, ...getCalculationParameters(second.hypocenter), originTime: stamp }), expected,
-                `${eventSource} ${axis} match boundary ${delta}`)
-        }
+const eventAt = distanceKm => ({
+    originStamp: stamp, hypocenter: { lat: 0, lng: distanceKm * 180 / (Math.PI * EARTH_RADIUS_KM), depth: 10 }
+})
+for(const delta of [-1e-9, 0, 1e-9]) {
+    const first = eventAt(0)
+    assert.equal(finder.canMergeClusterResults(first, eventAt(150 + delta)), delta <= 0, 'Cluster merge at 150 km')
+    for(const { match, eventSource } of matchers) {
+        const { hypocenter } = eventAt(100 + delta)
+        assert.equal(match(first, { source: eventSource, ...hypocenter, ...getCalculationParameters(hypocenter),
+            originTime: stamp }), delta <= 0, eventSource + ' match at 100 km')
     }
 }
 assert(finder.canMergeClusterResults(

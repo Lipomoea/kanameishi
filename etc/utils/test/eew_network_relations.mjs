@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
+import { calcDistanceKm } from '../../../src/utils/Geo.js'
+import { exactRound } from '../../../src/utils/Rounding.js'
 import { L, mapViewBounds } from './fixtures/map_view_bounds.mjs'
 import { getCalculationParameters } from '../../../src/utils/EarthquakeParameters.js'
 
@@ -15,12 +17,10 @@ const section = (source, start, end) => {
 }
 const withoutImports = source => source.replace(/^import .*\r?\n/gm, '').replace(/^export /gm, '')
 const utils = read('src/utils/Utils.js')
-const math = new Function('dayjs',
-    withoutImports(section(utils, 'export const calcLngDiff', 'export const calcBearingDeg')) +
+const math = new Function('dayjs', 'calcDistanceKm', 'exactRound',
     withoutImports(section(utils, 'export const timeToStamp', 'export const convertCompactTimeString')) +
-    withoutImports(section(utils, 'export const exactRound', 'export const getCoordByDistanceBearing')) +
-    '\nreturn { calcLngDiff, compareFloat, timeToStamp, stampToTime };'
-)(dayjs)
+    '\nreturn { calcDistanceKm, exactRound, timeToStamp, stampToTime };'
+)(dayjs, calcDistanceKm, exactRound)
 const relations = new Function(...Object.keys(math), withoutImports(read('src/features/eew/EewNetworkRelations.js')) + `
     return { getEewNetworkRelation, getNetworkEewRelation, getGridNetworkRelation,
         shouldIncludeEewSWaveBounds, shouldDisplayNetworkGrid, isNetworkPeriodActive,
@@ -128,11 +128,11 @@ for(const [network, source, timeZone] of [['palertNet', 'cwaEew', 8], ['niedNet'
     assert(matches({ depth: null }))
     assert.equal(matches({ depth: 130.001 }), false)
     for(const sign of [-1, 1]) {
-        assert(matches({ originTime: math.stampToTime(stamp + sign * 10000, timeZone) }))
-        assert.equal(matches({ originTime: math.stampToTime(stamp + sign * 11000, timeZone) }), false)
+        assert(matches({ originTime: math.stampToTime(stamp + sign * 5000, timeZone) }))
+        assert.equal(matches({ originTime: math.stampToTime(stamp + sign * 6000, timeZone) }), false)
     }
-    assert(matchesAssociatedEewHypocenter(network, { ...result, hypocenter: { lat: 24, lng: 179.5, depth: 30 } },
-        { ...message, lng: -179.5 }), 'Matching crosses the date line')
+    assert(matchesAssociatedEewHypocenter(network, { ...result, hypocenter: { lat: 24, lng: 179.7, depth: 30 } },
+        { ...message, lng: -179.7 }), 'Matching crosses the date line')
     const events = [{ eqMessage: { ...message, source: 'ceaEew' } }, { eqMessage: { ...message, lat: 40 } }]
     assert.equal(shouldDisplayInferredHypocenter(network, result, events), true)
     events.push({ eqMessage: message })

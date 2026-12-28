@@ -1,4 +1,5 @@
-import { calcDistanceKm, calcLngDiff, exactRound } from '@/utils/Utils'
+import { calcDistanceKm, calcLngDiff } from '@/utils/Geo'
+import { exactRound } from '@/utils/Rounding'
 import { calcReachTimeByTable } from '@/utils/WaveTravel'
 
 const sortedInactiveStationsCacheKey = Symbol('sortedInactiveStations')

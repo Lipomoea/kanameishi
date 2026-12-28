@@ -36,10 +36,8 @@ const source = file => {
     const text = read(file)
     hashes[file] = sha(text)
     if(file !== 'src/utils/Utils.js') return text
-    return "export * from './Geo.js'\n" + [
-        ['export const getShindoFromChar', 'export const getShindoFromInstShindo'],
-        ['export const exactRound', 'export const getCoordByDistanceBearing']
-    ].map(([a, b]) => section(text, a, b)).join('\n')
+    return "export * from './Geo.js'\nexport * from './Rounding.js'\n" +
+        section(text, 'export const getShindoFromChar', 'export const getShindoFromInstShindo')
 }
 
 function moduleFor(file) {

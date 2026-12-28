@@ -14,6 +14,7 @@ import { cnSeisIntLoc, cnSeisIntLocBush } from "./CnSeisIntLoc";
 import { around } from "geokdbush";
 import { EARTH_RADIUS_KM, calcDistanceKm, toRadians } from "./Geo.js";
 export { calcDistanceKm, calcBearingDeg, calcLngDiff } from "./Geo.js";
+export { exactRound, compareFloat } from "./Rounding.js";
 import { jmaSeisIntLoc } from "./JmaSeisIntLoc";
 import { krSeisIntLoc, krSeisIntLocBush } from "./KrSeisIntLoc";
 dayjs.extend(customParseFormat);
@@ -566,35 +567,6 @@ export const calcMaxJmaShindoLevel = (
 };
 export const getMmiFromKmaLevel = level =>
   level == -1 ? "?" : Math.min(Math.max(level - 2, 0), 11).toString();
-export const exactRound = (input, digit) => {
-  if (!Number.isFinite(input) || !Number.isSafeInteger(digit)) return NaN;
-
-  if (digit >= 0 && digit <= 15) {
-    const scale = 10 ** digit;
-    const x = input * scale;
-    const n = Math.round(x);
-    // Fall back to decimal shifting if rounding error could cross a half-integer.
-    const margin = 2 * Number.EPSILON * Math.abs(x);
-    if (Math.abs(x - n) + margin < 0.5) return n / scale || 0;
-  }
-
-  const scaled = shiftDecimal(input, digit);
-  return Number.isFinite(scaled)
-    ? shiftDecimal(Math.round(scaled), -digit)
-    : input;
-};
-
-function shiftDecimal(value, places) {
-  const [mantissa, exponent = 0] = String(value).split("e");
-  return Number(`${mantissa}e${Number(exponent) + places}`);
-}
-
-export const compareFloat = (a, b, digit = 10) => {
-  const left = exactRound(a, digit);
-  const right = exactRound(b, digit);
-  if (Number.isNaN(left) || Number.isNaN(right)) return NaN;
-  return left < right ? -1 : left > right ? 1 : 0;
-};
 export const getCoordByDistanceBearing = (lat, lng, distanceKm, bearing) => {
   const radiusKm = EARTH_RADIUS_KM;
   const toDegrees = radians => (radians * 180) / Math.PI;

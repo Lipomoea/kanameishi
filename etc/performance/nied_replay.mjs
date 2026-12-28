@@ -67,7 +67,7 @@ const math = [
     'const dayjs = globalThis.__perfDayjs;',
     read('src/utils/Geo.js'),
     section(utils, 'export const timeToStamp', 'export const convertCompactTimeString'),
-    section(utils, 'export const exactRound', 'export const getCoordByDistanceBearing'),
+    read('src/utils/Rounding.js'),
     section(utils, 'export const getShindoFromChar', 'const palertPgaThresholds')
 ].join('\n')
 const modules = new Map()
@@ -208,7 +208,8 @@ const summary = {
     label, frames: frames.length, stations: roster.items.length, snapshotHash: hash.digest('hex'),
     node: process.version, platform: process.platform, profile,
     sourceHash: createHash('sha256').update(stationBody).update(component)
-        .update(read('src/features/stations/StationAdjacency.js')).update(read('src/utils/Geo.js')).digest('hex'),
+        .update(read('src/features/stations/StationAdjacency.js')).update(read('src/utils/Geo.js'))
+        .update(read('src/utils/Rounding.js')).digest('hex'),
     peakActive: Math.max(...timeline.map(row => row.active)),
     detectorMs: stats(timeline.map(row => row.detectorMs)),
     activeDetectorMs: stats(timeline.filter(row => row.active).map(row => row.detectorMs)),
