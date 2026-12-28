@@ -1,6 +1,8 @@
 import { FindPalertHypocenter } from '@/classes/PalertHypoInf'
 import { mergePalertHypocenterUpdates } from '@/features/stations/PalertHypocenterUpdates'
+import { createWorkerSolver } from '@/wasm/HypocenterWasm'
 
+const fitEngine = createWorkerSolver()
 let finder = null
 let adjStations = {}
 let stationDensityWeights = {}
@@ -36,6 +38,7 @@ self.onmessage = ({ data: message }) => {
         if(!update) return
         if(!finder && (update.activeStations.length > 0 || update.pickCandidates.length > 0)) {
             finder = new FindPalertHypocenter(update.inactiveStations, adjStations, stationDensityWeights, stationDistanceTable)
+            finder.fitEngine = fitEngine
         }
         const results = finder?.update(update.pickCandidates, update.inactiveStations, update.activeStations, update.frameStamp, update.triggerStations) ?? []
         if(update.activeStations.length === 0 && finder?.clusters.length === 0) finder = null

@@ -1,7 +1,8 @@
 // Offline archive integration. Each worker processes consecutive frames in order,
 // with the same detector input on both runs. See README.md for archive layout.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHypocenterWasm, wasmUrl } from '../../src/wasm/HypocenterWasm.js'
 import { isMainThread, Worker, workerData } from 'node:worker_threads'
 import { pathToFileURL } from 'node:url'
 import { archives, FindNiedHypocenter, FindPalertHypocenter, hashes, read, sha, stats, unpack } from './runtime.mjs'
@@ -41,6 +42,7 @@ if(isMainThread) {
     console.log(JSON.stringify(summary).slice(0, 1300))
     if(summary.differences.length) process.exitCode = 1
 } else {
+    const engine = backend === 'wasm' ? await createHypocenterWasm(readFileSync(wasmUrl)) : null
     // The NIED archive also contains the matching P-Alert station and detector sources.
     const r = await import(pathToFileURL(nied + '/runtime-base.mjs'))
     for(const [p, text] of Object.entries(r.snapshot.sources)) {
@@ -68,6 +70,10 @@ if(isMainThread) {
         const rows = [], updates = [], fits = [], differences = []
         const baseline = backend === 'js' ? null : JSON.parse(read(file(root + '/js', job)))
         class Finder extends Base {
+            constructor(...args) {
+                super(...args)
+                this.fitEngine = engine
+            }
             findBestHypocenterWithEffectivePicks(...args) {
                 const start = performance.now()
                 const result = super.findBestHypocenterWithEffectivePicks(...args)
@@ -104,7 +110,8 @@ if(isMainThread) {
                 }
             }
         }
-        const data = { key, hashes, rows, updates, fits, differences, memory: process.memoryUsage() }
+        const linearBytes = engine?.exports.memory.buffer.byteLength
+        const data = { key, hashes, rows, updates, fits, differences, memory: process.memoryUsage(), linearBytes }
         writeFileSync(file(dir, job), JSON.stringify(data))
         console.log(key, rows.length, fits.length, differences.length, 'differences')
     }

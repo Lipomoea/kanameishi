@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "wasm:build": "cargo build --manifest-path src-wasm/Cargo.toml --locked --release --target wasm32-unknown-unknown --target-dir src-wasm/target",
+    "wasm:test": "pnpm wasm:build && cargo test --manifest-path src-wasm/Cargo.toml --locked && node --experimental-vm-modules --test --test-isolation=none tests/HypocenterWasm.test.js scripts/hypocenter/parity.mjs scripts/hypocenter/workers.mjs",
     "dev": "pnpm wasm:build && vite",
     "build": "pnpm wasm:build && vite build",
     "preview": "vite preview"

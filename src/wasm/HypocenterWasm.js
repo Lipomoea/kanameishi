@@ -4,6 +4,29 @@ import travelTimes from '../utils/TravelTimes.js'
 // No wasm-bindgen, shared memory or cross-origin isolation is required.
 export const wasmUrl = new URL('../../src-wasm/target/wasm32-unknown-unknown/release/hypocenter.wasm', import.meta.url)
 
+// One instance per Worker, independent of finder resets. Never wait for a
+// download on the warning path. A fit that has already begun stays synchronous.
+export function createWorkerSolver(load = createHypocenterWasm) {
+    if(import.meta.env?.VITE_HYPOCENTER_BACKEND === 'js') return null
+    let engine
+    const disable = error => {
+        engine = null
+        console.warn('Hypocenter WASM unavailable, using JS', error)
+    }
+    load().then(value => { engine = value }).catch(disable)
+    return {
+        solve(...args) {
+            if(!engine) return null
+            try {
+                return engine.solve(...args)
+            } catch(error) {
+                disable(error)
+                return null
+            }
+        }
+    }
+}
+
 export async function createHypocenterWasm(bytes) {
     if(!bytes) {
         const response = await fetch(wasmUrl)

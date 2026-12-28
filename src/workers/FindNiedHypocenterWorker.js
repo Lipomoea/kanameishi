@@ -1,6 +1,8 @@
 import { FindNiedHypocenter } from '@/classes/NiedHypoInf'
 import { mergeNiedHypocenterUpdates } from '@/features/stations/NiedHypocenterUpdates'
+import { createWorkerSolver } from '@/wasm/HypocenterWasm'
 
+const fitEngine = createWorkerSolver()
 let finder = null
 let pendingUpdate = null
 let processingScheduled = false
@@ -58,6 +60,7 @@ const processPendingUpdate = scheduledVersion => {
 
     if(!finder && (activeStations.length > 0 || pickCandidates.length > 0)) {
         finder = new FindNiedHypocenter(inactiveStations, adjStations, stationDensityWeights, stationDistanceTable)
+        finder.fitEngine = fitEngine
     }
 
     const results = finder?.update(pickCandidates, inactiveStations, activeStations, frameStamp, triggerStations) ?? []

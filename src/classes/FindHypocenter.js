@@ -22,6 +22,7 @@ export class FindHypocenter {
     constructor(inactiveStations, adjStations, profile, stationDensityWeights = null, stationDistanceTable = null) {
         this.profile = profile
         this.parameters = profile.parameters
+        this.fitEngine = null
         this.picks = new Map()
         this.clusters = []
         this.pickClusterMap = new Map()
@@ -464,6 +465,10 @@ export class FindHypocenter {
     }
 
     findBestHypocenterWithEffectivePicks(picks, initialHypocenter, previousWaveMaps, previousResults = null) {
+        if(this.fitEngine && picks?.length) {
+            const fit = this.fitEngine.solve(this, picks, initialHypocenter, previousWaveMaps, previousResults)
+            if(fit) return fit
+        }
         const penaltyContext = this.createInactivePenaltyContext(picks)
         return this.findIndependentHypocenters(picks, initialHypocenter, previousWaveMaps, penaltyContext, previousResults, true)
     }
