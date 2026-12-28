@@ -1,14 +1,14 @@
 // Replay current production detection on a virtual clock. Only inputs (station lists
 // and raw frames) come from the archive. Capture the update before Worker batching.
 import * as adjacency from '../../src/features/stations/StationAdjacency.js'
-import { archives, hashes, load, read, sha } from './runtime.mjs'
-import { buildNiedAdjacency, buildPalertAdjacency, section } from '../../tests/fixtures/StationAdjacency.js'
+import { archives, hashes, load, read, section, sha } from './runtime.mjs'
 
 function source(file) {
     const text = read(file)
     hashes[file] = sha(text)
     return text
 }
+source('src/features/stations/StationAdjacency.js')
 const nied = source('src/components/components/NiedNet.vue')
 const palert = source('src/components/components/PalertNet.vue')
 const classes = source('src/classes/StationClasses.js')
@@ -113,7 +113,7 @@ let niedGraph
 export function createDetector(job) {
     const isNied = job.network === 'nied'
     const roster = isNied ? niedList : palertStations(JSON.parse(read(job.rosterFile)).staInfos)
-    const graph = isNied ? (niedGraph ??= buildNiedAdjacency(roster)) : buildPalertAdjacency(roster)
+    const graph = isNied ? (niedGraph ??= adjacency.buildNiedAdjacency(roster)) : adjacency.buildPalertAdjacency(roster)
     const feed = (isNied ? niedFactory : palertFactory)(graph, roster, job.sensitivity,
         { value: raw.siteConfigId }, clock(), createHypocenterTriggerSnapshots,
         createPalertHypocenterUpdate, ...Object.values(adjacency), ...Object.values(utils))

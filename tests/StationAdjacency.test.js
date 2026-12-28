@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getDetectionNeighbors } from '../src/features/stations/StationAdjacency.js'
-import { buildKmaAdjacency, buildNiedAdjacency, buildPalertAdjacency, calcBearingDeg, calcDistanceKm } from './fixtures/StationAdjacency.js'
+import { buildKmaAdjacency, buildNiedAdjacency, buildPalertAdjacency, getDetectionNeighbors } from '../src/features/stations/StationAdjacency.js'
+import { calcBearingDeg, calcDistanceKm } from '../src/utils/Geo.js'
 
 // Independent, exhaustive reference. Preserve input order on ties, including colocated stations.
 function compare(points) {
-    const kma = buildKmaAdjacency(points.map(([latitude, longitude]) => ({ latitude, longitude }))).detection
+    const kma = buildKmaAdjacency(points.map(([latitude, longitude]) => ({ latitude, longitude })))
     const nied = buildNiedAdjacency(points)
     const names = points.map((_, i) => 'S' + (points.length - i))
     const palert = buildPalertAdjacency(Object.fromEntries(points.map((latLng, i) => [names[i], { latLng }])))
@@ -75,4 +75,12 @@ test('adjacency respects distance and azimuth boundaries and fills each directio
     }
     compare(points)
     compare([0, 31, 32, 35, 36, 41, 65, 101, 152, 210, 285].map(km => [degrees(km), 0]))
+})
+
+test('multi-pass results preserve order across index partitions and sparse directions', () => {
+    const points = Array.from({ length: 223 }, (_, i) => [
+        35 + Math.sin(i * 13) * (i % 11) / 4, 137 + Math.cos(i * 17) * (i % 19) / 4
+    ])
+    compare(points)
+    compare(points.toReversed())
 })

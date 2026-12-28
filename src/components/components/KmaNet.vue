@@ -6,11 +6,12 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
+import { buildKmaAdjacency } from '@/features/stations/StationAdjacency';
 import { useStatusStore } from '@/stores/status';
 import { isNetworkPeriodActive } from '@/features/eew/EewNetworkRelations';
 import { useSettingsStore } from '@/stores/settings';
 import { iconUrls, seisNetUrls } from '@/utils/Urls';
-import { playSound, sendMyNotification, calcTimeDiff, focusWindow, getMmiFromKmaLevel, exactRound, calcDistanceKm } from '@/utils/Utils';
+import { playSound, sendMyNotification, calcTimeDiff, focusWindow, getMmiFromKmaLevel, exactRound } from '@/utils/Utils';
 import 'leaflet/dist/leaflet.css';
 import { KmaStation, simpleIcon } from '@/classes/StationClasses';
 import { KmaStationCanvasLayer } from '@/classes/StationCanvasLayer';
@@ -32,7 +33,6 @@ const stationList = ref([])
 const stations = reactive([])
 let stationCanvasLayer = null
 let gridCanvasLayer = null
-let distMatrix = [[]]
 let adjStationIds = {}
 let map
 let stopped = false
@@ -257,27 +257,7 @@ watch(()=>statusStore.map, newVal=>{
                         map.removeLayer(layer)
                     }
                 })
-                distMatrix = [[]]
-                adjStationIds = {}
-                let latLngs = []
-                for(let i = 0; i < newVal.length; i++){
-                    const { latitude, longitude } = newVal[i]
-                    latLngs[i] = [latitude, longitude]
-                }
-                for(let i = 0; i < stationList.value.length; i++){
-                    const distances = []
-                    distMatrix[i] = []
-                    for(let j = 0; j < stationList.value.length; j++){
-                        let distance
-                        if(j < i) distance = distMatrix[j][i]
-                        else if(j == i) distance = 0
-                        else distance = calcDistanceKm(latLngs[i], latLngs[j])
-                        distMatrix[i][j] = distance
-                        if(distance <= 30) distances.push({ id: j, distance })
-                    }
-                    distances.sort((a, b) => a.distance - b.distance)
-                    adjStationIds[i] = distances.map(obj => obj.id)
-                }
+                adjStationIds = buildKmaAdjacency(newVal)
                 newVal.forEach((item, index)=>{
                     const latLng = [item.latitude, item.longitude]
                     const station = reactive(new KmaStation(map, index, latLng, -3, false, useStationCanvasRenderer.value))

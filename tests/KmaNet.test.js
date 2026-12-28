@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import { buildKmaAdjacency } from '../src/features/stations/StationAdjacency.js'
 import { LipoApiClient } from '../src/classes/WebSocket.js'
 import { createPewsFrame } from './fixtures/KmaPews.js'
 
@@ -76,7 +77,7 @@ const setup = (context, mapReady = true, Client) => {
         simpleIcon: ref(false),
         ElMessage() {},
         document,
-        calcDistanceKm: () => 10,
+        buildKmaAdjacency,
         calcTimeDiff: (first, firstZone, second, secondZone) =>
             Date.parse(first.replace(' ', 'T') + 'Z') - firstZone * 3600000
             - Date.parse(second.replace(' ', 'T') + 'Z') + secondZone * 3600000,

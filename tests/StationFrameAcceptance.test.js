@@ -38,7 +38,7 @@ const setup = network => {
     let methods
     let commit
     if(network === 'Nied') {
-        methods = section(source, 'const update =', 'const hasValidTriggerStamp')
+        methods = section(source, 'const update =', 'const getHypocenterWorker =')
             + section(source, 'const commitFrame =', 'onMounted(')
         commit = 'frame => commitFrame(frame)'
     } else if(network === 'Palert') {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { selectTravelTimeTable } from '../src/utils/WaveTravel.js'
-import { calcDistanceKm } from './fixtures/StationAdjacency.js'
+import { calcDistanceKm } from '../src/utils/Geo.js'
 
 // Use fixed travel-time residuals so these tests exercise association independently of fitting.
 const source = name => readFileSync(new URL(`../src/classes/${name}.js`, import.meta.url), 'utf8')

@@ -64,7 +64,7 @@ globalThis.__perfDayjs.extend(require('dayjs/plugin/utc'))
 const utils = read('src/utils/Utils.js')
 const math = [
     'const dayjs = globalThis.__perfDayjs;',
-    section(utils, 'const EARTH_RADIUS_KM', 'export const formatNumber'),
+    read('src/utils/Geo.js'),
     section(utils, 'export const timeToStamp', 'export const convertCompactTimeString'),
     section(utils, 'export const exactRound', 'export const getCoordByDistanceBearing'),
     section(utils, 'export const getShindoFromChar', 'const palertPgaThresholds')
@@ -117,11 +117,11 @@ await load('src/classes/perf-station.js', `
 const component = read('src/components/components/NiedNet.vue')
 const detectorSource = `
 import { reactive, ref, computed, watch } from 'vue';
-import { createDetectionRow, createHypocenterRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from 'adjacency';
+import { buildNiedAdjacency, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from 'adjacency';
 import { NiedStation, abnormalNiedStations } from '@/classes/perf-station';
 import { createHypocenterTriggerSnapshots } from '@/features/stations/HypocenterTriggerSnapshots';
 import { niedSitePub } from '@/utils/NiedSitePub';
-import { exactRound, calcDistanceKm, calcBearingDeg, timeToStamp, getShindoFromLevel } from '@/utils/Utils';
+import { exactRound, timeToStamp, getShindoFromLevel } from '@/utils/Utils';
 export function createDetector(roster, sensitivity) {
     const stationList = structuredClone(roster.items), stations = reactive([]), stationData = ref([]);
     const settingsStore = reactive({ mainSettings: { displaySeisNet: { niedSensitivity: sensitivity } } });
@@ -129,13 +129,12 @@ export function createDetector(roster, sensitivity) {
     const document = { visibilityState: 'hidden' };
     const niedUpdateTime = ref(''), niedMaxShindo = ref('');
     const useStationCanvasRenderer = { value: true };
-    const map = {}, detectionAdjStations = {}, adjStations4Hypo = {};
-    const bearingDirections = ['N', 'E', 'S', 'W'], minHypocenterNeighborsPerDirection = 2;
+    const map = {};
+    let detectionAdjStations, adjStations4Hypo;
     let updateStamp, decimal = [0, 0], pendingRender = false, captured = null;
     const isNiedHypoInfEnabled = () => true, renderAll = () => {}, terminateHypocenterWorker = () => {}, clearInferredHypocenters = () => {};
     const resetHypocenterWorker = () => { captured = null };
-    ${section(component, 'const nearbyLength', 'const inferredHypocenterLabelOffset')}
-    ${section(component, 'const calcBearingDirection', 'let pendingRender')}
+    ${section(component, 'const activityThresArr1', 'const inferredHypocenterLabelOffset')}
     ${section(component, 'const activeStations = computed', 'const getData =')}
     ${section(component, 'const stationToInferredHypocenterSnapshot', 'const updateInferredHypocentersInWorker')}
     const updateInferredHypocentersInWorker = (picks, active, inactive, frameStamp) => {
@@ -145,7 +144,7 @@ export function createDetector(roster, sensitivity) {
     ${section(component, 'const chainActivate =', 'const renderAll =')}
     const list = stationList;
     ${section(component, '//使用NIED的测站数据提高经纬度精度', '            const listChanged =')}
-    ${section(component, '            const latLngs = stationList', '            initStationCanvasLayer()')}
+    ${section(component, '            const adjacency = buildNiedAdjacency', '            initStationCanvasLayer()')}
     const stop = watch(grids, value => { statusStore.isActive.niedNet = value.length > 0 });
     return {
         stations, adjacency: adjStations4Hypo, stop,

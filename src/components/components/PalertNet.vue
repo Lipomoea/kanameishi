@@ -6,13 +6,13 @@
 import { reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
 import { createPalertHypocenterUpdate, mergePalertHypocenterUpdates } from '@/features/stations/PalertHypocenterUpdates';
 import Palert from '@/classes/Palert';
-import { createDetectionRow, createHypocenterRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
+import { buildPalertAdjacency, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
 import { StationFrameQueue } from '@/features/stations/StationFrameQueue';
 import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/features/eew/EewNetworkRelations';
 import { useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
 import { iconUrls } from '@/utils/Urls';
-import { calcDistanceKm, calcBearingDeg, compareFloat, focusWindow, getPalertLevelFromPgaPgv, getShindoFromLevel, playSound, sendMyNotification, stampToTime } from '@/utils/Utils';
+import { compareFloat, focusWindow, getPalertLevelFromPgaPgv, getShindoFromLevel, playSound, sendMyNotification, stampToTime } from '@/utils/Utils';
 import L from 'leaflet';
 import { requestMapDraw, cancelMapDraw, isMapZooming } from '@/features/map/MapZoomController';
 import 'leaflet/dist/leaflet.css';
@@ -38,8 +38,6 @@ let inferredHypocenterLayers = null
 let inferredHypocenterLabelLayers = []
 const infHypoIcon = L.icon({ iconUrl: infHypoIconUrl, iconSize: [40, 40], iconAnchor: [20, 20] })
 const inferredHypocenterLabelOffset = 24
-const bearingDirections = ['N', 'E', 'S', 'W']
-const minHypocenterNeighborsPerDirection = 3
 const isHypocenterEnabled = computed(() => settingsStore.mainSettings.displaySeisNet.palertNet &&
     settingsStore.mainSettings.displaySeisNet.palertHypoInf)
 
@@ -474,53 +472,6 @@ const fetchRealtimeData = async () => {
 const clearReactiveObject = obj => {
     Object.keys(obj).forEach(key => delete obj[key])
 }
-const calcBearingDirection = ([fromLat, fromLng], [toLat, toLng]) => {
-    const bearing = calcBearingDeg([fromLat, fromLng], [toLat, toLng])
-    return Number.isFinite(bearing)
-        ? bearingDirections[Math.floor(((bearing + 45) % 360) / 90)]
-        : null
-}
-const buildAdjStations = () => {
-    const stationIds = Object.keys(stations)
-    const detectionAdjStations = {}
-    const hypocenterAdjStations = {}
-    stationIds.forEach(id => {
-        const sortedDistances = stationIds
-            .map(stationId => {
-                const distance = calcDistanceKm(stations[id].latLng, stations[stationId].latLng)
-                return { stationId, distance }
-            })
-            .sort((a, b) => a.distance - b.distance)
-        // Keep all local activation neighbors, filling sparse neighborhoods to four within 40 km.
-        const nearbyDistances = sortedDistances.filter(({ distance }) => distance <= 30)
-        if(nearbyDistances.length < 4) {
-            nearbyDistances.push(...sortedDistances
-                .filter(({ distance }) => distance > 30 && distance <= 40)
-                .slice(0, 4 - nearbyDistances.length))
-        }
-        detectionAdjStations[id] = createDetectionRow(nearbyDistances)
-        const directionCounts = Object.fromEntries(bearingDirections.map(direction => [direction, 0]))
-        const nearbyStations = sortedDistances.filter(({ stationId, distance }) => {
-            if(distance > 30) return false
-            if(stationId === id) return true
-            const direction = calcBearingDirection(stations[id].latLng, stations[stationId].latLng)
-            if(direction) directionCounts[direction]++
-            return true
-        })
-        sortedDistances
-            .filter(({ distance }) => distance > 30 && distance <= 100)
-            .some(station => {
-                if(bearingDirections.every(direction => directionCounts[direction] >= minHypocenterNeighborsPerDirection)) return true
-                const direction = calcBearingDirection(stations[id].latLng, stations[station.stationId].latLng)
-                if(!direction || directionCounts[direction] >= minHypocenterNeighborsPerDirection) return false
-                nearbyStations.push(station)
-                directionCounts[direction]++
-                return bearingDirections.every(direction => directionCounts[direction] >= minHypocenterNeighborsPerDirection)
-            })
-        hypocenterAdjStations[id] = createHypocenterRow(nearbyStations)
-    })
-    return { detectionAdjStations, hypocenterAdjStations }
-}
 const clearTimelineState = (render = true) => {
     pendingStationFrame = null
     frameQueue.reset()
@@ -611,9 +562,9 @@ unwatchMap = watch(() => statusStore.map, newVal => {
                 useStationCanvasRenderer.value
             ))
         })
-        const adjacency = buildAdjStations()
-        detectionAdjStations = adjacency.detectionAdjStations
-        adjStations4Hypo = adjacency.hypocenterAdjStations
+        const adjacency = buildPalertAdjacency(stations)
+        detectionAdjStations = adjacency.detection
+        adjStations4Hypo = adjacency.hypocenter
         renderAll()
         if(initialFrame) {
             commitFrame(initialFrame.timestamp, initialFrame.pgaData, initialFrame.pgvData, requestGeneration)

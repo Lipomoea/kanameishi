@@ -7,14 +7,14 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
 import Http from '@/classes/Http';
-import { createDetectionRow, createHypocenterRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
+import { buildNiedAdjacency, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
 import { StationFrameQueue } from '@/features/stations/StationFrameQueue';
 import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/features/eew/EewNetworkRelations';
 import axios from 'axios';
 import { useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
 import { seisNetUrls, iconUrls } from '@/utils/Urls';
-import { getTimeNumberString, playSound, sendMyNotification, focusWindow, getShindoFromLevel, exactRound, timeToStamp, calcDistanceKm, calcBearingDeg, stampToTime } from '@/utils/Utils';
+import { getTimeNumberString, playSound, sendMyNotification, focusWindow, getShindoFromLevel, exactRound, timeToStamp, stampToTime } from '@/utils/Utils';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { abnormalNiedStations, NiedStation, simpleIcon } from '@/classes/StationClasses';
@@ -83,10 +83,8 @@ const currentMaxShindo = computed(()=>{
     else if(currentMaxLevel <= 19) return 6
     else return 7
 })
-const detectionAdjStations = {}
-const adjStations4Hypo = {}
-const bearingDirections = ['N', 'E', 'S', 'W']
-const minHypocenterNeighborsPerDirection = 2
+let detectionAdjStations = {}
+let adjStations4Hypo = {}
 let decimal = [0, 0]
 const activeStations = computed(() => stations.filter(station => station.isActive))
 const grids = computed(()=>{
@@ -153,14 +151,7 @@ const getData = async (url, request)=>{
         recordRequestFailure(request)
     }
 }
-const calcBearingDirection = ([fromLat, fromLng], [toLat, toLng]) => {
-    const bearing = calcBearingDeg([fromLat, fromLng], [toLat, toLng])
-    return Number.isFinite(bearing)
-        ? bearingDirections[Math.floor(((bearing + 45) % 360) / 90)]
-        : null
-}
 let pendingRender = false
-const nearbyLength = 6
 const activityThresArr1 = [Infinity, 10, 14, 16, 18, 19, 20]
 const activityThresArr2 = [Infinity, 8, 11, 13, 14, 15, 16]
 const activityThresArr3 = [Infinity, 6, 9, 11, 12, 13, 14]
@@ -820,55 +811,9 @@ watch(()=>statusStore.map, newVal=>{
             clearInferredHypocenters()
             stations.forEach(station => station.terminate())
             stations.length = 0
-            Object.keys(detectionAdjStations).forEach(key => delete detectionAdjStations[key])
-            Object.keys(adjStations4Hypo).forEach(key => delete adjStations4Hypo[key])
-            const latLngs = stationList.map(latLng => [...latLng])
-            const distanceMatrix = []
-            for(let stationIndex = 0; stationIndex < latLngs.length; stationIndex++){
-                const distances = []
-                distanceMatrix[stationIndex] = new Float64Array(latLngs.length)
-                for(let neighborIndex = 0; neighborIndex < latLngs.length; neighborIndex++){
-                    let distance
-                    if(neighborIndex < stationIndex) {
-                        distance = distanceMatrix[neighborIndex][stationIndex]
-                    }
-                    else if(neighborIndex == stationIndex) {
-                        distance = 0
-                    }
-                    else {
-                        distance = calcDistanceKm(latLngs[stationIndex], latLngs[neighborIndex])
-                    }
-                    distanceMatrix[stationIndex][neighborIndex] = distance
-                    distances.push({ stationId: neighborIndex, distance })
-                }
-                const sortedDistances = distances.sort((first, second) => first.distance - second.distance)
-                const nearbyDistances = sortedDistances.filter(obj => obj.distance <= 30)
-                if(nearbyDistances.length <= 1) {
-                    const candidate = sortedDistances.find(obj => obj.distance > 30 && obj.distance <= 40)
-                    if(candidate) nearbyDistances.push(candidate)
-                }
-                nearbyDistances.splice(nearbyLength)
-                detectionAdjStations[stationIndex] = createDetectionRow(nearbyDistances)
-                const hypoDirectionCounts = Object.fromEntries(bearingDirections.map(direction => [direction, 0]))
-                const hypoDistances = sortedDistances.filter(obj => {
-                    if(obj.distance > 30) return false
-                    if(obj.stationId === stationIndex) return true
-                    const direction = calcBearingDirection(latLngs[stationIndex], latLngs[obj.stationId])
-                    if(direction) hypoDirectionCounts[direction]++
-                    return true
-                })
-                sortedDistances
-                    .filter(obj => obj.distance > 30 && obj.distance <= 300)
-                    .some(obj => {
-                        if(bearingDirections.every(direction => hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection)) return true
-                        const direction = calcBearingDirection(latLngs[stationIndex], latLngs[obj.stationId])
-                        if(!direction || hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection) return false
-                        hypoDistances.push(obj)
-                        hypoDirectionCounts[direction]++
-                        return bearingDirections.every(direction => hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection)
-                    })
-                adjStations4Hypo[stationIndex] = createHypocenterRow(hypoDistances)
-            }
+            const adjacency = buildNiedAdjacency(stationList)
+            detectionAdjStations = adjacency.detection
+            adjStations4Hypo = adjacency.hypocenter
             stationList.forEach((latLng, index)=>{
                 const station = reactive(new NiedStation(map, index, latLng, 'c', useStationCanvasRenderer.value))
                 stations.push(station)

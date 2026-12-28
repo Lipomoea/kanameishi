@@ -81,7 +81,6 @@ const setup = context => {
         TaiwanGridCanvasLayer: { getGridColorByLevel: () => 'green' },
         L, infHypoIconUrl: '', shouldDisplayInferredHypocenter: () => true,
         document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
-        calcDistanceKm: () => 10, calcBearingDeg: () => 0,
         getShindoFromLevel: String, getPalertLevelFromPgaPgv: () => 0, stampToTime: frameTime,
         setInterval: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId },
         setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId },

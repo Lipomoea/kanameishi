@@ -34,7 +34,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         setView() {}, handleTempEqlists() {},
         isDrawerOpen: ref(false), getVisibleMapSize: () => ({ x: 1200, y: 800 }),
     }
-    const mounted = [], unmounted = [], requests = [], dataRequests = [], created = [], updates = [], distances = []
+    const mounted = [], unmounted = [], requests = [], dataRequests = [], created = [], updates = [], builds = []
     const timers = new Map()
     const timeouts = new Map()
     const messages = []
@@ -89,8 +89,10 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         L, infHypoIconUrl: '', shouldDisplayInferredHypocenter: () => true,
         document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
         exactRound: (value, digits) => Number(value.toFixed(digits)),
-        calcDistanceKm: (first, second) => { distances.push([first, second]); return 10 },
-        calcBearingDeg: () => 0,
+        buildNiedAdjacency: list => {
+            builds.push(list.map(coords => [...coords]))
+            return adjacency.buildNiedAdjacency(list)
+        },
         getShindoFromLevel: String,
         timeToStamp: (time, zone) => Date.parse(time.replace(' ', 'T') + 'Z') - zone * 3600000,
         setInterval: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId },
@@ -102,7 +104,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     const state = scope.run(() => new Function(...Object.keys(dependencies), source + `
         return {
             stations, stationList, siteConfigId, fetchStationList, commitFrame, renderInferredHypocenters,
-            detectionAdjStations, adjStations4Hypo,
+            graph: () => ({ detectionAdjStations, adjStations4Hypo }),
             generation: () => requestGeneration,
             pending: () => pendingStationFrame,
             delay,
@@ -121,7 +123,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     }
     context.after(stop)
     return {
-        ...state, map, markers, status, settings, created, updates, distances, provided, stop, dataRequests,
+        ...state, map, markers, status, settings, created, updates, builds, provided, stop, dataRequests,
         requests, timers, timeouts, messages, requestedOffsets,
         poll: (timestamp = 1000) => {
             targetStamp = timestamp
@@ -178,13 +180,13 @@ test('NIED retains an early station list and waits for the map before creating i
     await app.receiveList()
     assert.equal(app.siteConfigId.value, 'test-roster')
     assert.equal(app.created.length, 0)
-    assert.equal(app.distances.length, 0)
+    assert.equal(app.builds.length, 0)
     assert.equal(app.commitFrame(app.frame()), false)
     assert.equal(app.provided.niedUpdateTime.value, '1970-01-01 09:00:00')
     app.status.map = app.map
     await nextTick()
     assert.equal(app.stations.length, 2)
-    assert.equal(app.distances.length, 1)
+    assert.equal(app.builds.length, 1)
     assert.deepEqual(app.stations.map(station => [...station.latLng]), coordinates)
     assert.equal(app.updates.length, 2)
     assert.equal(app.provided.niedUpdateTime.value, '1970-01-01 09:00:01')
@@ -203,7 +205,7 @@ test('NIED creates instances when the list follows the map and identical lists p
     assert.equal(stations.length, 2)
     await app.refreshList()
     assert.equal(app.created.length, 2)
-    assert.equal(app.distances.length, 1)
+    assert.equal(app.builds.length, 1)
     assert.ok(stations.every((station, index) => station === app.stations[index]))
 })
 
@@ -214,10 +216,11 @@ test('NIED normalizes coordinates before publishing the list without retriggerin
     await nextTick()
     await app.receiveList()
     assert.deepEqual(app.stationList, preciseCoordinates)
+    assert.deepEqual(app.builds, [preciseCoordinates])
     assert.deepEqual(app.stations.map(station => [...station.latLng]), preciseCoordinates)
     await app.refreshList()
     assert.equal(app.created.length, 2)
-    assert.equal(app.distances.length, 1)
+    assert.equal(app.builds.length, 1)
 })
 
 test('NIED list changes rebuild instances and adjacency through the watcher without advancing data time', async context => {
@@ -231,9 +234,9 @@ test('NIED list changes rebuild instances and adjacency through the watcher with
     assert.ok(previousStations.every(station => station.terminated))
     assert.equal(app.stations.length, 1)
     assert.equal(app.created.length, 3)
-    assert.deepEqual(Object.keys(app.detectionAdjStations), ['0'])
-    assert.deepEqual(Object.keys(app.adjStations4Hypo), ['0'])
-    assert.deepEqual(app.detectionAdjStations[0], { ids: [0], tolerances: new Float64Array([2000]) })
+    assert.deepEqual(Object.keys(app.graph().detectionAdjStations), ['0'])
+    assert.deepEqual(Object.keys(app.graph().adjStations4Hypo), ['0'])
+    assert.deepEqual(app.graph().detectionAdjStations[0], { ids: [0], tolerances: new Float64Array([2000]) })
     assert.equal(app.provided.niedUpdateTime.value, '1970-01-01 09:00:01')
 })
 

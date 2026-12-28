@@ -24,21 +24,22 @@ export function loadGeometry(dir) {
     return { adjacency, density }
 }
 
+export function section(source, start, end) {
+    const a = source.indexOf(start), b = source.indexOf(end, a + start.length)
+    assert(a >= 0 && b > a, 'Missing source section ' + start)
+    return source.slice(a, b)
+}
+
 export const hashes = {}
 const modules = new Map()
 const source = file => {
     const text = read(file)
     hashes[file] = sha(text)
     if(file !== 'src/utils/Utils.js') return text
-    return [
-        ['const EARTH_RADIUS_KM', 'export const formatNumber'],
+    return "export * from './Geo.js'\n" + [
         ['export const getShindoFromChar', 'export const getShindoFromInstShindo'],
         ['export const exactRound', 'export const getCoordByDistanceBearing']
-    ].map(([a,b]) => {
-        const start = text.indexOf(a), end = text.indexOf(b, start)
-        assert(start >= 0 && end > start)
-        return text.slice(start, end)
-    }).join('\n')
+    ].map(([a, b]) => section(text, a, b)).join('\n')
 }
 
 function moduleFor(file) {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { archives, read, sha, stats } from './runtime.mjs'
 import { niedList, palertStations } from './detectors.mjs'
-import { buildNiedAdjacency, buildPalertAdjacency, buildKmaAdjacency } from '../../tests/fixtures/StationAdjacency.js'
+import { buildNiedAdjacency, buildPalertAdjacency, buildKmaAdjacency } from '../../src/features/stations/StationAdjacency.js'
 
 const repeats = Number(process.env.REPEATS || 11)
 assert(Number.isSafeInteger(repeats) && repeats > 0)
@@ -71,4 +71,4 @@ for(const { rosterFile, rosterHash } of files) {
 const grid = Array.from({ length: 400 }, (_, i) => ({
     latitude: 34 + Math.floor(i / 20) / 5, longitude: 126 + (i % 20) / 5
 }))
-await profile('KMA synthetic 20x20', () => buildKmaAdjacency(grid))
+await profile('KMA synthetic 20x20', () => ({ detection: buildKmaAdjacency(grid) }))
