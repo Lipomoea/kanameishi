@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { getDetectionNeighbors } from '../src/features/stations/StationAdjacency.js'
 import { buildKmaAdjacency, buildNiedAdjacency, buildPalertAdjacency, calcBearingDeg, calcDistanceKm } from './fixtures/StationAdjacency.js'
 
 // Independent, exhaustive reference. Preserve input order on ties, including colocated stations.
@@ -22,10 +23,10 @@ function compare(points) {
             const id = j => japan ? j : names[j]
             const detect = local.concat(extra.slice(0, Math.max(0, (japan ? 2 : 4) - local.length)))
             if(japan) detect.splice(6)
-            assert.deepEqual(graph.detection[id(i)], detect.map(x => id(x.index)))
-            for(const x of detect) {
-                assert.equal(graph.tolerances[id(i)][id(x.index)], x.distance / 3.5 * 1000 + 2000)
-            }
+            assert.deepEqual(graph.detection[id(i)], {
+                ids: detect.map(x => id(x.index)),
+                tolerances: Float64Array.from(detect, x => x.distance / 3.5 * 1000 + 2000)
+            })
             const selected = new Set(local)
             for(let direction = 0; direction < 4; direction++) {
                 const inSector = all.filter(x => x.index !== i && x.direction === direction &&
@@ -38,6 +39,19 @@ function compare(points) {
         }
     }
 }
+
+test('detection keeps tolerance indices across missing, quiet and ineligible neighbors', () => {
+    const row = { ids: ['A', 'B', 'C', 'D'], tolerances: new Float64Array([5, 10, 15, 20]) }
+    const stations = {
+        B: { activity: 0, triggerStamp: 100, level: 0 },
+        C: { activity: 1, triggerStamp: 100, level: -1 },
+        D: { activity: 1, triggerStamp: 120, level: 0 }
+    }
+    const read = triggerStamp => getDetectionNeighbors({ triggerStamp }, row, stations, s => s?.level >= 0)
+    assert.deepEqual(read(100), { count: 2, compatible: [stations.D] })
+    assert.deepEqual(read(99), { count: 2, compatible: [] })
+    assert.deepEqual(read(0), { count: 2, compatible: [] })
+})
 
 const degrees = km => km / 6371.0088 * 180 / Math.PI
 test('adjacency keeps identity, ties and sparse stations across roster replacement', () => {

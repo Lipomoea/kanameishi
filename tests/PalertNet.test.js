@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, shallowReactive, watch } from 'vue'
+import * as adjacency from '../src/features/stations/StationAdjacency.js'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
 import { summarizePicks, useHypocenterGraphs } from '../src/features/stations/HypocenterGraphs.js'
 import * as mapZoom from '../src/features/map/MapZoomController.js'
@@ -62,7 +63,7 @@ const setup = context => {
         terminate() { this.terminated = true }
     }
     const dependencies = {
-        ...mapZoom, summarizePicks,
+        ...mapZoom, ...adjacency, summarizePicks,
         reactive, computed, watch, StationFrameQueue,
         componentUrl: new URL('../src/components/components/PalertNet.vue', import.meta.url).href,
         onMounted: callback => mounted.push(callback),

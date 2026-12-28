@@ -6,6 +6,7 @@
 import { reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
 import { createPalertHypocenterUpdate, mergePalertHypocenterUpdates } from '@/features/stations/PalertHypocenterUpdates';
 import Palert from '@/classes/Palert';
+import { createDetectionRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
 import { StationFrameQueue } from '@/features/stations/StationFrameQueue';
 import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/features/eew/EewNetworkRelations';
 import { useStatusStore } from '@/stores/status';
@@ -39,10 +40,6 @@ const infHypoIcon = L.icon({ iconUrl: infHypoIconUrl, iconSize: [40, 40], iconAn
 const inferredHypocenterLabelOffset = 24
 const bearingDirections = ['N', 'E', 'S', 'W']
 const minHypocenterNeighborsPerDirection = 3
-const triggerCompatibilityConfig = {
-    waveSpeedKmPerSecond: 3.5,
-    fixedToleranceMilliseconds: 2000
-}
 const isHypocenterEnabled = computed(() => settingsStore.mainSettings.displaySeisNet.palertNet &&
     settingsStore.mainSettings.displaySeisNet.palertHypoInf)
 
@@ -52,8 +49,7 @@ const taiwanSeisNetLayers = inject('taiwanSeisNetLayers')
 const unregisterSource = taiwanSeisNetLayers.registerSource(
     'palert', stations, station => station.holdLevel, station => station.maxLevel
 )
-let adjStationIds = {}
-let triggerDiffToleranceMatrix = {}
+let detectionAdjStations = {}
 let stationVersion = ''
 let map
 let stopped = false
@@ -118,20 +114,6 @@ const parseResponse = (response, allowEmpty = false) => {
     if(!Number.isFinite(timestamp)) throw new Error('P-Alert response has an invalid timestamp')
     return { dataVals: response.dataVals, timestamp }
 }
-const hasValidTriggerStamp = station =>
-    Number.isFinite(station.triggerStamp) && station.triggerStamp > 0
-const isStationTriggerCompatible = (station1, station2) => {
-    if(!hasValidTriggerStamp(station1) || !hasValidTriggerStamp(station2)) return false
-    const toleranceMilliseconds = triggerDiffToleranceMatrix[station1.id]?.[station2.id]
-    if(!Number.isFinite(toleranceMilliseconds)) return false
-    return Math.abs(station1.triggerStamp - station2.triggerStamp) <= toleranceMilliseconds
-}
-const getCompatibleNearbyStations = (centerStation, nearbyStations) => {
-    if(!hasValidTriggerStamp(centerStation)) return []
-    return nearbyStations.filter(station =>
-        station.activity > 0 && isStationTriggerCompatible(centerStation, station)
-    )
-}
 const chainActivate = (seedStation, activeStations) => {
     if(!hasValidTriggerStamp(seedStation)) return
     const pendingStations = new Set([seedStation])
@@ -139,11 +121,12 @@ const chainActivate = (seedStation, activeStations) => {
         const currentStation = pendingStations.values().next().value
         pendingStations.delete(currentStation)
         activeStations.add(currentStation)
-        const nearbyIds = adjStationIds[currentStation.id] ?? []
-        nearbyIds.forEach(id => {
+        const row = detectionAdjStations[currentStation.id]
+        if(!row) continue
+        row.ids.forEach((id, index) => {
             const neighbor = stations[id]
             if(!neighbor || activeStations.has(neighbor) || pendingStations.has(neighbor)) return
-            if(neighbor.activity <= 0 || !isStationTriggerCompatible(currentStation, neighbor)) return
+            if(neighbor.activity <= 0 || !isStationTriggerCompatible(currentStation, neighbor, row.tolerances[index])) return
             pendingStations.add(neighbor)
         })
     }
@@ -174,13 +157,12 @@ const detectActiveStations = () => {
                 chainActivate(station, activeStations)
             }
             else {
-                const nearbyStations = (adjStationIds[station.id] ?? [])
-                    .map(id => stations[id])
-                    .filter(Boolean)
-                const compatibleNearbyStations = getCompatibleNearbyStations(station, nearbyStations)
-                const activitySum = compatibleNearbyStations.reduce((sum, nearbyStation) => sum + nearbyStation.activity, 0)
+                const { count, compatible } = getDetectionNeighbors(
+                    station, detectionAdjStations[station.id], stations, Boolean
+                )
+                const activitySum = compatible.reduce((sum, nearbyStation) => sum + nearbyStation.activity, 0)
                 // Multiply by the percentage first to keep boundaries such as 33 * 10 / 100 at 3.3.
-                if(compareFloat(activitySum, Math.max(nearbyStations.length * activityPercent / 100, minActivity)) >= 0) {
+                if(compareFloat(activitySum, Math.max(count * activityPercent / 100, minActivity)) >= 0) {
                     chainActivate(station, activeStations)
                 }
             }
@@ -502,7 +484,6 @@ const buildAdjStations = () => {
     const stationIds = Object.keys(stations)
     const detectionAdjStations = {}
     const hypocenterAdjStations = {}
-    const triggerDiffTolerances = {}
     stationIds.forEach(id => {
         const sortedDistances = stationIds
             .map(stationId => {
@@ -517,12 +498,7 @@ const buildAdjStations = () => {
                 .filter(({ distance }) => distance > 30 && distance <= 40)
                 .slice(0, 4 - nearbyDistances.length))
         }
-        detectionAdjStations[id] = nearbyDistances.map(({ stationId }) => stationId)
-        triggerDiffTolerances[id] = Object.fromEntries(nearbyDistances.map(({ stationId, distance }) => [
-            stationId,
-            distance / triggerCompatibilityConfig.waveSpeedKmPerSecond * 1000 +
-                triggerCompatibilityConfig.fixedToleranceMilliseconds
-        ]))
+        detectionAdjStations[id] = createDetectionRow(nearbyDistances)
         const directionCounts = Object.fromEntries(bearingDirections.map(direction => [direction, 0]))
         const nearbyStations = sortedDistances.filter(({ stationId, distance }) => {
             if(distance > 30) return false
@@ -543,7 +519,7 @@ const buildAdjStations = () => {
             })
         hypocenterAdjStations[id] = nearbyStations
     })
-    return { detectionAdjStations, hypocenterAdjStations, triggerDiffTolerances }
+    return { detectionAdjStations, hypocenterAdjStations }
 }
 const clearTimelineState = (render = true) => {
     pendingStationFrame = null
@@ -636,9 +612,8 @@ unwatchMap = watch(() => statusStore.map, newVal => {
             ))
         })
         const adjacency = buildAdjStations()
-        adjStationIds = adjacency.detectionAdjStations
+        detectionAdjStations = adjacency.detectionAdjStations
         adjStations4Hypo = adjacency.hypocenterAdjStations
-        triggerDiffToleranceMatrix = adjacency.triggerDiffTolerances
         renderAll()
         if(initialFrame) {
             commitFrame(initialFrame.timestamp, initialFrame.pgaData, initialFrame.pgvData, requestGeneration)

@@ -1,5 +1,6 @@
 // Replay current production detection on a virtual clock. Only inputs (station lists
 // and raw frames) come from the archive. Capture the update before Worker batching.
+import * as adjacency from '../../src/features/stations/StationAdjacency.js'
 import { archives, hashes, load, read, sha } from './runtime.mjs'
 import { buildNiedAdjacency, buildPalertAdjacency, section } from '../../tests/fixtures/StationAdjacency.js'
 
@@ -57,13 +58,13 @@ const common = `
     } } }
     const document = { visibilityState: 'hidden' }, useStationCanvasRenderer = { value: true }
     const markRaw = x => x, abnormalNiedStations = {}, console = { log() {} }
-    const adjStationIds = graph.detection, triggerDiffToleranceMatrix = graph.tolerances
+    const detectionAdjStations = graph.detection
     let stopped = false, pendingRender = false, pendingTimelineSwitch = false, requestGeneration = 0
     let latestFrameStamp = null, pendingStationFrame = null, lastUpdate = null
 `
 const factory = code => new Function('graph', 'roster', 'sensitivity', 'siteConfigId',
     '{ setTimeout, clearTimeout, advance }', 'createHypocenterTriggerSnapshots',
-    'createPalertHypocenterUpdate', ...Object.keys(utils), common + code)
+    'createPalertHypocenterUpdate', ...Object.keys(adjacency), ...Object.keys(utils), common + code)
 const niedFactory = factory(`
     ${section(classes, 'export class NiedStation', 'export class KmaStation').replace('export ', '')}
     const statusStore = { isActive: { niedNet: false } }, stationList = roster
@@ -94,7 +95,7 @@ const palertFactory = factory(`
     const palertUpdateTime = {}, stampToTime = x => x, isHypocenterEnabled = { value: true }
     const updateMaxShindo = () => {}, updateInferredHypocentersInWorker = u => { lastUpdate = u }
     ${section(palert, 'const normalizeMeasurement =', 'const parseTimestamp =')}
-    ${section(palert, 'const hasValidTriggerStamp =', 'const updateMaxShindo =')}
+    ${section(palert, 'const chainActivate =', 'const updateMaxShindo =')}
     ${section(palert, 'const commitFrame =', 'const getHypocenterWorker =')}
     return frame => {
         const timestamp = frame.second * 1000
@@ -115,6 +116,6 @@ export function createDetector(job) {
     const graph = isNied ? (niedGraph ??= buildNiedAdjacency(roster)) : buildPalertAdjacency(roster)
     const feed = (isNied ? niedFactory : palertFactory)(graph, roster, job.sensitivity,
         { value: raw.siteConfigId }, clock(), createHypocenterTriggerSnapshots,
-        createPalertHypocenterUpdate, ...Object.values(utils))
+        createPalertHypocenterUpdate, ...Object.values(adjacency), ...Object.values(utils))
     return { graph, feed }
 }

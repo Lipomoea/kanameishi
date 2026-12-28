@@ -7,6 +7,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, inject } from 'vue';
 import Http from '@/classes/Http';
+import { createDetectionRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from '@/features/stations/StationAdjacency';
 import { StationFrameQueue } from '@/features/stations/StationFrameQueue';
 import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/features/eew/EewNetworkRelations';
 import axios from 'axios';
@@ -82,13 +83,8 @@ const currentMaxShindo = computed(()=>{
     else if(currentMaxLevel <= 19) return 6
     else return 7
 })
-const adjStationIds = {}
+const detectionAdjStations = {}
 const adjStations4Hypo = {}
-const triggerCompatibilityConfig = {
-    waveSpeedKmPerSecond: 3.5,
-    fixedToleranceMilliseconds: 2000
-}
-const triggerDiffToleranceMatrix = [[]]
 const bearingDirections = ['N', 'E', 'S', 'W']
 const minHypocenterNeighborsPerDirection = 2
 let decimal = [0, 0]
@@ -218,9 +214,10 @@ const update = (frameStamp)=>{
                     chainActivate(station, activeStations, checkedStations)
                     return
                 }
-                const nearbyStations = adjStationIds[station.id].map(id=>stations[id]).filter(station=>station.level > -1)
-                const compatibleNearbyStations = getCompatibleNearbyStations(station, nearbyStations)
-                const nearbyActiveNum = compatibleNearbyStations.reduce((sum, nearbyStation) => {
+                const { count, compatible } = getDetectionNeighbors(
+                    station, detectionAdjStations[station.id], stations, neighbor => neighbor.level > -1
+                )
+                const nearbyActiveNum = compatible.reduce((sum, nearbyStation) => {
                     let score = 1;
                     if (nearbyStation.isActive) return sum + score;
                     if (nearbyStation.ascend <= 1) score /= 2;
@@ -229,23 +226,23 @@ const update = (frameStamp)=>{
                 let numThres, activityThres
                 switch(settingsStore.mainSettings.displaySeisNet.niedSensitivity) {
                     case 1:
-                        numThres = nearbyStations.length / 2 + 1
-                        activityThres = activityThresArr1[nearbyStations.length]
+                        numThres = count / 2 + 1
+                        activityThres = activityThresArr1[count]
                         break
                     case 2:
-                        numThres = nearbyStations.length <= 2 ? (nearbyStations.length + 1) / 2 : nearbyStations.length / 2
-                        activityThres = activityThresArr2[nearbyStations.length]
+                        numThres = count <= 2 ? (count + 1) / 2 : count / 2
+                        activityThres = activityThresArr2[count]
                         break
                     case 3:
-                        numThres = nearbyStations.length / 2
-                        activityThres = activityThresArr3[nearbyStations.length]
+                        numThres = count / 2
+                        activityThres = activityThresArr3[count]
                         break
                     default:
                         return
                 }
                 if (nearbyActiveNum >= numThres) {
                     const numActivity = nearbyActiveNum * (nearbyActiveNum + 1) / 2
-                    const nearbyActivity = compatibleNearbyStations.reduce(
+                    const nearbyActivity = compatible.reduce(
                         (sum, nearbyStation) => sum + nearbyStation.activity,
                         numActivity
                     )
@@ -284,20 +281,6 @@ const update = (frameStamp)=>{
             updateInferredHypocentersInWorker(pickCandidateStations, currentActiveStations, inactiveStations, updateStamp)
         }
     }
-}
-const hasValidTriggerStamp = station =>
-    Number.isFinite(station.triggerStamp) && station.triggerStamp > 0
-const isStationTriggerCompatible = (station1, station2) => {
-    if(!hasValidTriggerStamp(station1) || !hasValidTriggerStamp(station2)) return false
-    const toleranceMilliseconds = triggerDiffToleranceMatrix[station1.id]?.[station2.id]
-    if(!Number.isFinite(toleranceMilliseconds)) return false
-    return Math.abs(station1.triggerStamp - station2.triggerStamp) <= toleranceMilliseconds
-}
-const getCompatibleNearbyStations = (centerStation, nearbyStations) => {
-    if(!hasValidTriggerStamp(centerStation)) return []
-    return nearbyStations.filter(station =>
-        station.activity > 0 && isStationTriggerCompatible(centerStation, station)
-    )
 }
 const getHypocenterWorker = () => {
     if(hypocenterWorker) return hypocenterWorker
@@ -604,11 +587,12 @@ const chainActivate = (seedStation, activeStations, checkedStations)=>{
         pendingStations.delete(currentStation)
         checkedStations.add(currentStation)
         activeStations.add(currentStation)
-        adjStationIds[currentStation.id].forEach(id=>{
+        const { ids, tolerances } = detectionAdjStations[currentStation.id]
+        ids.forEach((id, index) => {
             const neighbor = stations[id]
             if(checkedStations.has(neighbor) || pendingStations.has(neighbor)) return
             if(neighbor.activity <= 0) return
-            if(!isStationTriggerCompatible(currentStation, neighbor)) return
+            if(!isStationTriggerCompatible(currentStation, neighbor, tolerances[index])) return
             pendingStations.add(neighbor)
         })
     }
@@ -836,11 +820,10 @@ watch(()=>statusStore.map, newVal=>{
             clearInferredHypocenters()
             stations.forEach(station => station.terminate())
             stations.length = 0
-            Object.keys(adjStationIds).forEach(key => delete adjStationIds[key])
+            Object.keys(detectionAdjStations).forEach(key => delete detectionAdjStations[key])
             Object.keys(adjStations4Hypo).forEach(key => delete adjStations4Hypo[key])
             const latLngs = stationList.map(latLng => [...latLng])
             const distanceMatrix = []
-            triggerDiffToleranceMatrix.length = 0
             for(let stationIndex = 0; stationIndex < latLngs.length; stationIndex++){
                 const distances = []
                 distanceMatrix[stationIndex] = new Float64Array(latLngs.length)
@@ -856,7 +839,7 @@ watch(()=>statusStore.map, newVal=>{
                         distance = calcDistanceKm(latLngs[stationIndex], latLngs[neighborIndex])
                     }
                     distanceMatrix[stationIndex][neighborIndex] = distance
-                    distances.push({ id: neighborIndex, distance })
+                    distances.push({ stationId: neighborIndex, distance })
                 }
                 const sortedDistances = distances.sort((first, second) => first.distance - second.distance)
                 const nearbyDistances = sortedDistances.filter(obj => obj.distance <= 30)
@@ -865,12 +848,12 @@ watch(()=>statusStore.map, newVal=>{
                     if(candidate) nearbyDistances.push(candidate)
                 }
                 nearbyDistances.splice(nearbyLength)
-                adjStationIds[stationIndex] = nearbyDistances.map(obj => obj.id)
+                detectionAdjStations[stationIndex] = createDetectionRow(nearbyDistances)
                 const hypoDirectionCounts = Object.fromEntries(bearingDirections.map(direction => [direction, 0]))
                 const hypoDistances = sortedDistances.filter(obj => {
                     if(obj.distance > 30) return false
-                    if(obj.id === stationIndex) return true
-                    const direction = calcBearingDirection(latLngs[stationIndex], latLngs[obj.id])
+                    if(obj.stationId === stationIndex) return true
+                    const direction = calcBearingDirection(latLngs[stationIndex], latLngs[obj.stationId])
                     if(direction) hypoDirectionCounts[direction]++
                     return true
                 })
@@ -878,23 +861,14 @@ watch(()=>statusStore.map, newVal=>{
                     .filter(obj => obj.distance > 30 && obj.distance <= 300)
                     .some(obj => {
                         if(bearingDirections.every(direction => hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection)) return true
-                        const direction = calcBearingDirection(latLngs[stationIndex], latLngs[obj.id])
+                        const direction = calcBearingDirection(latLngs[stationIndex], latLngs[obj.stationId])
                         if(!direction || hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection) return false
                         hypoDistances.push(obj)
                         hypoDirectionCounts[direction]++
                         return bearingDirections.every(direction => hypoDirectionCounts[direction] >= minHypocenterNeighborsPerDirection)
                     })
-                adjStations4Hypo[stationIndex] = hypoDistances.map(obj => ({
-                    stationId: obj.id,
-                    distance: obj.distance
-                }))
+                adjStations4Hypo[stationIndex] = hypoDistances
             }
-            distanceMatrix.forEach(distanceRow => {
-                triggerDiffToleranceMatrix.push(distanceRow.map(distance =>
-                    distance / triggerCompatibilityConfig.waveSpeedKmPerSecond * 1000 +
-                    triggerCompatibilityConfig.fixedToleranceMilliseconds
-                ))
-            })
             stationList.forEach((latLng, index)=>{
                 const station = reactive(new NiedStation(map, index, latLng, 'c', useStationCanvasRenderer.value))
                 stations.push(station)

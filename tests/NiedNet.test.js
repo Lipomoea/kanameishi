@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { computed, effectScope, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import * as adjacency from '../src/features/stations/StationAdjacency.js'
 import { StationFrameQueue } from '../src/features/stations/StationFrameQueue.js'
 import { summarizePicks, useHypocenterGraphs } from '../src/features/stations/HypocenterGraphs.js'
 import * as mapZoom from '../src/features/map/MapZoomController.js'
@@ -63,7 +64,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
         setGrids() {}
     }
     const dependencies = {
-        ...mapZoom, summarizePicks,
+        ...mapZoom, ...adjacency, summarizePicks,
         ref, reactive, computed, watch, StationFrameQueue,
         componentUrl: new URL('../src/components/components/NiedNet.vue', import.meta.url).href,
         onMounted: callback => mounted.push(callback),
@@ -101,7 +102,7 @@ const setup = (context, publishedCoordinates = coordinates, options = {}) => {
     const state = scope.run(() => new Function(...Object.keys(dependencies), source + `
         return {
             stations, stationList, siteConfigId, fetchStationList, commitFrame, renderInferredHypocenters,
-            adjStationIds, adjStations4Hypo, triggerDiffToleranceMatrix,
+            detectionAdjStations, adjStations4Hypo,
             generation: () => requestGeneration,
             pending: () => pendingStationFrame,
             delay,
@@ -230,10 +231,9 @@ test('NIED list changes rebuild instances and adjacency through the watcher with
     assert.ok(previousStations.every(station => station.terminated))
     assert.equal(app.stations.length, 1)
     assert.equal(app.created.length, 3)
-    assert.deepEqual(Object.keys(app.adjStationIds), ['0'])
+    assert.deepEqual(Object.keys(app.detectionAdjStations), ['0'])
     assert.deepEqual(Object.keys(app.adjStations4Hypo), ['0'])
-    assert.equal(app.triggerDiffToleranceMatrix.length, 1)
-    assert.equal(app.triggerDiffToleranceMatrix[0].length, 1)
+    assert.deepEqual(app.detectionAdjStations[0], { ids: [0], tolerances: new Float64Array([2000]) })
     assert.equal(app.provided.niedUpdateTime.value, '1970-01-01 09:00:01')
 })
 

@@ -1,4 +1,5 @@
 // Exercise the same builders used by each component, without mounting a map.
+import { createDetectionRow } from '../../src/features/stations/StationAdjacency.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
@@ -14,22 +15,20 @@ export const { calcDistanceKm, calcBearingDeg } = new Function(
 )()
 const component = name => read('components/components/' + name + 'Net.vue')
 const n = component('Nied'), p = component('Palert'), k = component('Kma')
-const factory = body => new Function('calcDistanceKm', 'calcBearingDeg', body)(calcDistanceKm, calcBearingDeg)
+const factory = body => new Function('calcDistanceKm', 'calcBearingDeg', 'createDetectionRow', body)(calcDistanceKm, calcBearingDeg, createDetectionRow)
 
 export const buildNiedAdjacency = factory(`return stationList => {
-    ${section(n, 'const adjStationIds =', 'let decimal =')}
+    ${section(n, 'const detectionAdjStations =', 'let decimal =')}
     ${section(n, 'const calcBearingDirection =', 'let pendingRender =')}
     ${section(n, 'const nearbyLength =', 'const activityThresArr1')}
     ${section(n, '            const latLngs = stationList', '            stationList.forEach((latLng, index)=>')}
-    return { detection: adjStationIds, hypocenter: adjStations4Hypo,
-        tolerances: triggerDiffToleranceMatrix }
+    return { detection: detectionAdjStations, hypocenter: adjStations4Hypo }
 }`)
 export const buildPalertAdjacency = factory(`return stations => {
     ${section(p, 'const bearingDirections =', 'const isHypocenterEnabled =')}
     ${section(p, 'const calcBearingDirection =', 'const clearTimelineState =')}
     const a = buildAdjStations()
-    return { detection: a.detectionAdjStations, hypocenter: a.hypocenterAdjStations,
-        tolerances: a.triggerDiffTolerances }
+    return { detection: a.detectionAdjStations, hypocenter: a.hypocenterAdjStations }
 }`)
 export const buildKmaAdjacency = factory(`return newVal => {
     const stationList = { value: newVal }

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { SourceTextModule, SyntheticModule } from 'node:vm'
 import { Session } from 'node:inspector/promises'
 import * as vue from 'vue'
+import * as adjacency from '../../src/features/stations/StationAdjacency.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const output = path.join(root, 'etc/performance/shizuoka-20261108.local')
@@ -72,12 +73,15 @@ const modules = new Map()
 modules.set('vue', new SyntheticModule(Object.keys(vue), function() {
     for(const [name, value] of Object.entries(vue)) this.setExport(name, value)
 }))
+modules.set('adjacency', new SyntheticModule(Object.keys(adjacency), function() {
+    for(const [name, value] of Object.entries(adjacency)) this.setExport(name, value)
+}))
 const moduleFor = (filename, source) => {
     if(!modules.has(filename)) modules.set(filename, new SourceTextModule(source ?? read(path.relative(root, filename)), { identifier: filename }))
     return modules.get(filename)
 }
 const linker = (specifier, parent) => {
-    if(specifier === 'vue') return modules.get('vue')
+    if(modules.has(specifier)) return modules.get(specifier)
     let filename = specifier.startsWith('@/') ? path.join(root, 'src', specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     if(!path.extname(filename)) filename += '.js'
     return moduleFor(filename, specifier === '@/utils/Utils' ? math : undefined)
@@ -113,6 +117,7 @@ await load('src/classes/perf-station.js', `
 const component = read('src/components/components/NiedNet.vue')
 const detectorSource = `
 import { reactive, ref, computed, watch } from 'vue';
+import { createDetectionRow, getDetectionNeighbors, hasValidTriggerStamp, isStationTriggerCompatible } from 'adjacency';
 import { NiedStation, abnormalNiedStations } from '@/classes/perf-station';
 import { createHypocenterTriggerSnapshots } from '@/features/stations/HypocenterTriggerSnapshots';
 import { niedSitePub } from '@/utils/NiedSitePub';
@@ -124,8 +129,7 @@ export function createDetector(roster, sensitivity) {
     const document = { visibilityState: 'hidden' };
     const niedUpdateTime = ref(''), niedMaxShindo = ref('');
     const useStationCanvasRenderer = { value: true };
-    const map = {}, adjStationIds = {}, adjStations4Hypo = {}, triggerDiffToleranceMatrix = [];
-    const triggerCompatibilityConfig = { waveSpeedKmPerSecond: 3.5, fixedToleranceMilliseconds: 2000 };
+    const map = {}, detectionAdjStations = {}, adjStations4Hypo = {};
     const bearingDirections = ['N', 'E', 'S', 'W'], minHypocenterNeighborsPerDirection = 2;
     let updateStamp, decimal = [0, 0], pendingRender = false, captured = null;
     const isNiedHypoInfEnabled = () => true, renderAll = () => {}, terminateHypocenterWorker = () => {}, clearInferredHypocenters = () => {};
