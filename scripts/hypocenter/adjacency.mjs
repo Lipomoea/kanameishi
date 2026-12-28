@@ -28,7 +28,7 @@ function measure(name, build) {
         const graph = build()
         const end = performance.now()
         const init = graph.hypocenter && structuredClone({
-            adjStations: graph.hypocenter, stationDistanceTable: graph.stationDistanceTable
+            adjStations: graph.hypocenter
         })
         if(i >= 0) {
             builds.push(end - start)
@@ -47,7 +47,7 @@ async function profile(name, build) {
     const graph = build()
     const main = memory()
     const clone = graph.hypocenter && structuredClone({
-        adjStations: graph.hypocenter, stationDistanceTable: graph.stationDistanceTable
+        adjStations: graph.hypocenter
     })
     const end = memory()
     assert.equal(digest(graph), result.digest)

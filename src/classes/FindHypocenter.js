@@ -19,7 +19,7 @@ const compareStrings = (value1, value2) => {
 }
 
 export class FindHypocenter {
-    constructor(inactiveStations, adjStations, profile, stationDensityWeights = null, stationDistanceTable = null) {
+    constructor(inactiveStations, adjStations, profile, stationDensityWeights = null) {
         this.profile = profile
         this.parameters = profile.parameters
         this.fitEngine = null
@@ -38,7 +38,6 @@ export class FindHypocenter {
         this.inactivePenaltyCandidateCache = new WeakMap()
         this.adjStations = adjStations
         this.stationDensityWeights = stationDensityWeights ?? FindHypocenter.calcStationDensityWeights(adjStations)
-        this.stationDistanceTable = stationDistanceTable
         this.nextClusterId = 1
         this.updateVersion = 0
         this.frameStamp = null
@@ -764,14 +763,10 @@ export class FindHypocenter {
         let penaltyWeightStationCount = stationCount
         // Fix the breadth station bonus before searching, including the duplicate-pick refit.
         if(stationCount < this.parameters.penaltyZeroWeightStationCount && stationCount > 1 && this.parameters.penaltyBreadthKmPerStation > 0) {
-            const distanceRows = stations.map(pick => this.stationDistanceTable?.rows[this.stationDistanceTable.indexes[pick.stationId]])
-            const distanceIndexes = stations.map(pick => this.stationDistanceTable?.indexes[pick.stationId])
             let distanceSum = 0
             for(let i = 0; i < stationCount; i++) {
                 for(let j = 0; j < i; j++) {
-                    // Standalone callers without a roster table retain coordinate-based calculation.
-                    distanceSum += distanceRows[i]?.[distanceIndexes[j]] ??
-                        calcDistanceKm(stations[i].latLng ?? [], stations[j].latLng ?? [])
+                    distanceSum += calcDistanceKm(stations[i].latLng ?? [], stations[j].latLng ?? [])
                 }
             }
             const breadthKm = distanceSum / (stationCount * (stationCount - 1) / 2)

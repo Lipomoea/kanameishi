@@ -22,14 +22,14 @@ export const buildNiedAdjacency = factory(`return stationList => {
     ${section(n, 'const nearbyLength =', 'const activityThresArr1')}
     ${section(n, '            const latLngs = stationList', '            stationList.forEach((latLng, index)=>')}
     return { detection: adjStationIds, hypocenter: adjStations4Hypo,
-        tolerances: triggerDiffToleranceMatrix, stationDistanceTable }
+        tolerances: triggerDiffToleranceMatrix }
 }`)
 export const buildPalertAdjacency = factory(`return stations => {
     ${section(p, 'const bearingDirections =', 'const isHypocenterEnabled =')}
     ${section(p, 'const calcBearingDirection =', 'const clearTimelineState =')}
     const a = buildAdjStations()
     return { detection: a.detectionAdjStations, hypocenter: a.hypocenterAdjStations,
-        tolerances: a.triggerDiffTolerances, stationDistanceTable: a.stationDistanceTable }
+        tolerances: a.triggerDiffTolerances }
 }`)
 export const buildKmaAdjacency = factory(`return newVal => {
     const stationList = { value: newVal }

@@ -2,16 +2,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { selectTravelTimeTable } from '../src/utils/WaveTravel.js'
+import { calcDistanceKm } from './fixtures/StationAdjacency.js'
 
 // Use fixed travel-time residuals so these tests exercise association independently of fitting.
 const source = name => readFileSync(new URL(`../src/classes/${name}.js`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export ', '')
-const { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile } = new Function('calcLngDiff', 'selectTravelTimeTable', `
+const { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile } = new Function('calcLngDiff', 'selectTravelTimeTable', 'calcDistanceKm', `
     ${source('FindHypocenter')}
     ${source('NiedHypocenterProfile')}
     ${source('PalertHypocenterProfile')}
     return { FindHypocenter, niedHypocenterProfile, palertHypocenterProfile }
-`)((a, b) => Math.abs(a - b), selectTravelTimeTable)
+`)((a, b) => Math.abs(a - b), selectTravelTimeTable, calcDistanceKm)
 
 function setup(profile, neighbors = []) {
     const id = n => profile === niedHypocenterProfile ? n : String(n)
@@ -49,6 +50,22 @@ const solution = (own, neighbors = {}) => ({
 })
 
 for(const [name, profile] of [['NIED', niedHypocenterProfile], ['P-Alert', palertHypocenterProfile]]) {
+    test(`${name} breadth includes non-neighbors once per station and stops at 50 stations`, () => {
+        const { finder, pick } = setup(profile)
+        for(const count of [1, 2, 5, 49, 50]) {
+            const picks = Array.from({ length: count }, (_, i) => ({
+                ...pick(i), latLng: [35, 135 + i * (count <= 5 ? 1 : 0.001)]
+            }))
+            const distances = picks.flatMap((a, i) =>
+                picks.slice(0, i).map(b => calcDistanceKm(a.latLng, b.latLng)))
+            const breadth = distances.reduce((sum, d) => sum + d, 0) / (distances.length || 1)
+            const ctx = finder.createInactivePenaltyContext([...picks, { ...picks[0], pickId: 'duplicate' }])
+            assert.equal(ctx.stationCount, count)
+            assert.equal(ctx.inactivePenaltyWeight, profile.parameters.penaltyFullWeight *
+                Math.max(0, 1 - (count + breadth / 10) / 50))
+        }
+    })
+
     test(`${name} station 1197 cannot bridge Iwate and Niigata through the alternate solution`, () => {
         const { addCluster, assign, finder } = setup(profile, [29])
         addCluster(26, solution(5766), solution(2338))

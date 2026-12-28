@@ -89,7 +89,6 @@ const triggerCompatibilityConfig = {
     fixedToleranceMilliseconds: 2000
 }
 const triggerDiffToleranceMatrix = [[]]
-let stationDistanceTable = null
 const bearingDirections = ['N', 'E', 'S', 'W']
 const minHypocenterNeighborsPerDirection = 2
 let decimal = [0, 0]
@@ -323,8 +322,7 @@ const getHypocenterWorker = () => {
     }
     worker.postMessage({
         type: 'init',
-        adjStations: adjStations4Hypo,
-        stationDistanceTable
+        adjStations: adjStations4Hypo
     })
     return worker
 }
@@ -897,10 +895,6 @@ watch(()=>statusStore.map, newVal=>{
                     triggerCompatibilityConfig.fixedToleranceMilliseconds
                 ))
             })
-            stationDistanceTable = {
-                indexes: Object.fromEntries(stationList.map((latLng, index) => [index, index])),
-                rows: distanceMatrix
-            }
             stationList.forEach((latLng, index)=>{
                 const station = reactive(new NiedStation(map, index, latLng, 'c', useStationCanvasRenderer.value))
                 stations.push(station)

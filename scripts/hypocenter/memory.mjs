@@ -10,7 +10,7 @@ const dir = archives + '/independent-scenarios.local'
 const sample = unpack(dir + '/samples.json.gz').find(s => s.id === id)
 assert(sample)
 const g = unpack(dir + '/geometry.json.gz')
-const finder = new FindNiedHypocenter(sample.inactive, g.adjacency, g.density, g.table)
+const finder = new FindNiedHypocenter(sample.inactive, g.adjacency, g.density)
 finder.stationPickMap = new Map(sample.presentStations.map(id => [id, new Set()]))
 const prev = sample.previousResults
 const maps = finder.createPreviousWaveMaps(prev)

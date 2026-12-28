@@ -14,7 +14,7 @@ assert(Number.isSafeInteger(repeats) && repeats > 0)
 
 const engine = await createHypocenterWasm(readFileSync(wasmUrl))
 function fit(sample, history, wasm = false) {
-    const f = new FindNiedHypocenter(sample.inactive, geometry.adjacency, geometry.density, geometry.table)
+    const f = new FindNiedHypocenter(sample.inactive, geometry.adjacency, geometry.density)
     f.stationPickMap = new Map(sample.presentStations.map(id => [id, new Set()]))
     const previous = history ? sample.previousResults : null
     const maps = f.createPreviousWaveMaps(previous)

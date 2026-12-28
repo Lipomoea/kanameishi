@@ -127,7 +127,7 @@ export function createDetector(roster, sensitivity) {
     const map = {}, adjStationIds = {}, adjStations4Hypo = {}, triggerDiffToleranceMatrix = [];
     const triggerCompatibilityConfig = { waveSpeedKmPerSecond: 3.5, fixedToleranceMilliseconds: 2000 };
     const bearingDirections = ['N', 'E', 'S', 'W'], minHypocenterNeighborsPerDirection = 2;
-    let stationDistanceTable, updateStamp, decimal = [0, 0], pendingRender = false, captured = null;
+    let updateStamp, decimal = [0, 0], pendingRender = false, captured = null;
     const isNiedHypoInfEnabled = () => true, renderAll = () => {}, terminateHypocenterWorker = () => {}, clearInferredHypocenters = () => {};
     const resetHypocenterWorker = () => { captured = null };
     ${section(component, 'const nearbyLength', 'const inferredHypocenterLabelOffset')}
@@ -144,7 +144,7 @@ export function createDetector(roster, sensitivity) {
     ${section(component, '            const latLngs = stationList', '            initStationCanvasLayer()')}
     const stop = watch(grids, value => { statusStore.isActive.niedNet = value.length > 0 });
     return {
-        stations, adjacency: adjStations4Hypo, distanceTable: stationDistanceTable, stop,
+        stations, adjacency: adjStations4Hypo, stop,
         next(frame) {
             captured = null;
             stationData.value = frame.intensity.split('');
@@ -180,7 +180,7 @@ for(const frame of frames) {
     let results = []
     if(infer) {
         if(!finder && (update.activeStations.length || update.pickCandidates.length)) {
-            finder = new FindNiedHypocenter(update.inactiveStations, detector.adjacency, null, detector.distanceTable)
+            finder = new FindNiedHypocenter(update.inactiveStations, detector.adjacency)
         }
         results = finder?.update(update.pickCandidates, update.inactiveStations, update.activeStations, update.frameStamp, update.triggerStations) ?? []
         if(update.activeStations.length === 0 && finder?.clusters.length === 0) finder = null

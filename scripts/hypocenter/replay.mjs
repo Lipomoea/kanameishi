@@ -90,7 +90,7 @@ if(isMainThread) {
             if(u) {
                 const start = performance.now()
                 if(!finder && (u.activeStations.length || u.pickCandidates.length))
-                    finder = new Finder(u.inactiveStations, adjacency, density, graph.stationDistanceTable)
+                    finder = new Finder(u.inactiveStations, adjacency, density)
                 const results = finder?.update(u.pickCandidates, u.inactiveStations, u.activeStations, u.frameStamp, u.triggerStations) ?? []
                 if(!u.activeStations.length && !finder?.clusters.length) finder = null
                 updates.push(performance.now() - start)

@@ -9,7 +9,6 @@ let processingScheduled = false
 let workerVersion = 0
 let adjStations = {}
 let stationDensityWeights = {}
-let stationDistanceTable = null
 
 self.onmessage = event => {
     const message = event.data || {}
@@ -23,7 +22,6 @@ self.onmessage = event => {
         if(type === 'init') {
             adjStations = message.adjStations || {}
             stationDensityWeights = FindNiedHypocenter.calcStationDensityWeights(adjStations)
-            stationDistanceTable = message.stationDistanceTable ?? null
         }
         else self.postMessage({ requestId, results: [] })
         return
@@ -59,7 +57,7 @@ const processPendingUpdate = scheduledVersion => {
     } = message
 
     if(!finder && (activeStations.length > 0 || pickCandidates.length > 0)) {
-        finder = new FindNiedHypocenter(inactiveStations, adjStations, stationDensityWeights, stationDistanceTable)
+        finder = new FindNiedHypocenter(inactiveStations, adjStations, stationDensityWeights)
         finder.fitEngine = fitEngine
     }
 
