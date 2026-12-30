@@ -30,7 +30,7 @@ export const niedHypocenterProfile = {
         penaltyReferenceQuantile: 0.9,
         pickAssociationVelocity: 3.5,
         pickAssociationPadding: 2000,
-        clusterMatchMeanResidualTieTolerance: 500,
+        clusterMatchResidualSumTieTolerance: 500,
         clusterMatchResidualTieTolerance: 500,
         duplicatePickResidualTieTolerance: 1000,
         stableHypocenterUpdateThreshold: 15,

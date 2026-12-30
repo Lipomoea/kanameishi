@@ -140,6 +140,39 @@ for(const [name, profile] of [['NIED', niedHypocenterProfile], ['P-Alert', paler
         assert.equal(assign(), consistent)
     })
 
+    test(`${name} mean residual ties include 500 / n ms for distinct triggered stations`, () => {
+        for(const n of [2, 3, 8]) {
+            const ids = Array.from({ length: n - 1 }, (_, i) => i + 1)
+            for(const extra of [0, 1]) {
+                const { finder, addCluster, pick } = setup(profile, [1197, ...ids, 1, 99])
+                finder.setTriggerStations([pick(1197), ...ids.map(pick)])
+                // Total residuals are 1000 and 1500 (+1) ms, with opposite own-pick preference.
+                const bestMean = addCluster(26, solution(1000, Object.fromEntries(ids.map(id => [id, 0]))))
+                const bestOwn = addCluster(29, solution(0, { 1: 1500 + extra }))
+                assert.equal(finder.findBestMatchingCluster(pick(1197)), extra ? bestMean : bestOwn)
+            }
+        }
+    })
+
+    test(`${name} own-pick tie tolerance stays at 500 ms with or without neighbors`, () => {
+        const { finder, addCluster, pick } = setup(profile, [1, 2])
+        const first = addCluster(26, solution(500, { 1: 0, 2: 0 }))
+        addCluster(29, solution(0, { 1: 250, 2: 250 }))
+        assert.equal(finder.findBestMatchingCluster(pick(1197)), first)
+        finder.setTriggerStations([pick(1), pick(2)])
+        assert.equal(finder.findBestMatchingCluster(pick(1197)), first)
+    })
+
+    test(`${name} Kamaishi cannot bridge Ibaraki and dormant Aomori through the main solution`, () => {
+        const { finder, addCluster, assign, pick } = setup(profile, [1307, 483])
+        finder.setTriggerStations([pick(1307), pick(483)])
+        const ibaraki = addCluster(483, solution(4476, { 1307: 3357, 483: 2156 }))
+        const aomori = addCluster(67, solution(3144, { 1307: 4576, 483: 3123 }))
+        aomori.dormantSince = 1000
+        assert.equal(assign(), ibaraki)
+        assert.equal(finder.clusters.length, 2)
+    })
+
     test(`${name} both merge paths preserve the base ID without consuming new IDs`, () => {
         const { finder, addCluster, pick } = setup(profile)
         const first = addCluster(1, solution(0), null, 5)

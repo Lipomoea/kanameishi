@@ -230,13 +230,15 @@ export class FindHypocenter {
                 const residual = this.calcClusterPickMatch(station, match.cluster, match.result)?.residual
                 residualSum += Number.isFinite(residual) ? residual : Infinity
             }
-            match.meanResidual = residualSum / (neighbors.length + 1)
+            match.residualSum = residualSum
         })
-        const minMeanResidual = Math.min(...matches.map(match => match.meanResidual))
+        // The same n stations contribute to each sum. Compare sums to apply the
+        // 500 / n ms mean tolerance without rounding two means at the tie boundary.
+        const minResidualSum = Math.min(...matches.map(match => match.residualSum))
         // If no model can predict the neighborhood, use the available own-pick evidence.
-        if(Number.isFinite(minMeanResidual)) {
+        if(Number.isFinite(minResidualSum)) {
             matches = matches.filter(match =>
-                match.meanResidual - minMeanResidual <= this.parameters.clusterMatchMeanResidualTieTolerance)
+                match.residualSum - minResidualSum <= this.parameters.clusterMatchResidualSumTieTolerance)
         }
         const minResidual = Math.min(...matches.map(match => match.residual))
         return matches
