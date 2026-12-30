@@ -344,10 +344,12 @@ export class EewEvent {
                 if(oldGrad) oldGrad.remove();
                 const grad = document.createElementNS('http://www.w3.org/2000/svg', 'radialGradient');
                 grad.setAttribute('id', this.gradId);
-                grad.innerHTML = `
-                    <stop offset="0" stop-color="${color}" stop-opacity="0" />
-                    <stop offset="1" stop-color="${color}" stop-opacity="1" />
-                `;
+                const exponent = 2.4;
+                const steps = 10;
+                grad.innerHTML = Array.from({ length: steps + 1 }, (_, i) => {
+                    const offset = i / steps;
+                    return `<stop offset="${offset}" stop-color="${color}" stop-opacity="${offset ** exponent}" />`;
+                }).join('');
                 defs.appendChild(grad);
 
                 this.sWaveFill = markRaw(L.circle(this.hypoLatLng, {
