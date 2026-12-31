@@ -1403,7 +1403,8 @@ import axios from 'axios';
 import { tremConfig, setTremConfig, selectTremStationSource } from '@/features/stations/TremConfig';
 import { h, ref, computed, inject, onMounted, onBeforeUnmount } from 'vue'
 import { Key, QuestionFilled, Setting, TopRight } from '@element-plus/icons-vue';
-import { calcPassedTime, openUrl, playSound, formatTimeZone, systemTimeZone } from '@/utils/Utils';
+import { calcPassedTime, formatTimeZone, systemTimeZone } from '@/utils/Utils';
+import { openUrl, playSound } from '@/utils/Actions';
 import { join, appDataDir } from "@tauri-apps/api/path";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { exists, mkdir } from "@tauri-apps/plugin-fs";

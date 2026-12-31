@@ -27,8 +27,8 @@
 import '@/assets/background.css';
 import { useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
-import { computed, watch, inject, onBeforeUnmount } from 'vue';
-import { focusWindow, openUrl, playSound, sendMyNotification } from '@/utils/Utils';
+import { computed, watch, inject } from 'vue';
+import { focusWindow, openUrl, playSound, playSoundsSequentially, sendMyNotification } from '@/utils/Actions';
 import { iconUrls } from '@/utils/Urls';
 import { formatTsunamiArrival, getTsunamiSound, jmaTsunamiTitles } from '@/utils/Tsunami';
 
@@ -51,18 +51,6 @@ const warnAreaByGrade = computed(() => {
 const handleClick = () => openUrl('https://typhoon.yahoo.co.jp/weather/jp/tsunami/')
 
 let handledAction = null
-const soundTimers = new Set()
-const clearSounds = () => {
-    soundTimers.forEach(timer => clearTimeout(timer))
-    soundTimers.clear()
-}
-const scheduleSound = (sound, delay) => {
-    const timer = setTimeout(() => {
-        soundTimers.delete(timer)
-        playSound(sound)
-    }, delay)
-    soundTimers.add(timer)
-}
 watch(
     [() => statusStore.map, () => statusStore.jmaTsunamiAction],
     ([map, event]) => {
@@ -85,8 +73,7 @@ watch(
         if (sound) {
             const speech = getTsunamiSound(status, action)
             if (action === 'issue' && urgent) {
-                scheduleSound('ews', 1500)
-                scheduleSound(speech, 12000)
+                playSoundsSequentially(['ews', speech], 1000)
             } else playSound(speech)
         }
         if (focus) focusWindow()
@@ -94,7 +81,6 @@ watch(
     },
     { immediate: true }
 )
-onBeforeUnmount(clearSounds)
 </script>
 
 <style lang="scss" scoped>

@@ -1,9 +1,5 @@
 import { useTimeStore } from "@/stores/time";
 import { useSettingsStore } from "@/stores/settings";
-import { chimeUrls } from "./Urls";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isTauri } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-shell";
 import { booleanPointInPolygon, point } from "@turf/turf";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
@@ -87,24 +83,6 @@ export const calcTimeDiff = (time1, timeZone1, time2, timeZone2) => {
   let stamp1 = timeToStamp(time1, timeZone1);
   let stamp2 = timeToStamp(time2, timeZone2);
   return stamp1 - stamp2;
-};
-export const sendMyNotification = (title, body, icon = "") => {
-  if (!settingsStore) settingsStore = useSettingsStore();
-  const silent = settingsStore.mainSettings.muteNotification;
-  if ("Notification" in window) {
-    if (Notification.permission == "granted") {
-      if (!settingsStore.mainSettings.gameMode) {
-        const notification = new Notification(title, {
-          body,
-          icon,
-          silent,
-        });
-        notification.onclick = () => {
-          window.focus();
-        };
-      }
-    }
-  }
 };
 export const setClassName = (intensity, useShindo, isCanceled = false) => {
   let className = "dark-gray";
@@ -232,41 +210,6 @@ export const intScale = [
 export const getClassLevel = className => {
   return classNameArray.indexOf(className);
 };
-export const playSound = type => {
-  if (!settingsStore) settingsStore = useSettingsStore();
-  const soundEffect = settingsStore.mainSettings.soundEffect;
-  const url =
-    chimeUrls.custom[type] ||
-    chimeUrls.general[type] ||
-    chimeUrls[soundEffect][type];
-  const audio = new Audio(url);
-  audio.volume = settingsStore.mainSettings.masterVolume / 100;
-  audio.play().catch(async _ => {
-    let objectUrl;
-    let fallbackAudio;
-    let objectUrlRevoked = false;
-    const revokeObjectUrl = () => {
-      if (!objectUrl || objectUrlRevoked) return;
-      objectUrlRevoked = true;
-      fallbackAudio?.removeEventListener("ended", revokeObjectUrl);
-      fallbackAudio?.removeEventListener("error", revokeObjectUrl);
-      URL.revokeObjectURL(objectUrl);
-    };
-    try {
-      const response = await fetch(url);
-      const blob = await response.blob();
-      objectUrl = URL.createObjectURL(blob);
-      fallbackAudio = new Audio(objectUrl);
-      fallbackAudio.volume = settingsStore.mainSettings.masterVolume / 100;
-      fallbackAudio.addEventListener("ended", revokeObjectUrl, { once: true });
-      fallbackAudio.addEventListener("error", revokeObjectUrl, { once: true });
-      await fallbackAudio.play();
-    } catch (_) {
-      revokeObjectUrl();
-      console.log("不支持的音频");
-    }
-  });
-};
 export const extractNumbers = str => {
   let numberString = "";
   for (let i = 0; i < str.length; i++) {
@@ -354,14 +297,6 @@ export const judgeSameEvent = (eqMessage1, eqMessage2) => {
   if (eqMessage1.source == eqMessage2.source && eqMessage1.id == eqMessage2.id)
     return true;
   else return false;
-};
-export const focusWindow = async () => {
-  if (!settingsStore) settingsStore = useSettingsStore();
-  if (isTauri() && !settingsStore.mainSettings.gameMode) {
-    await getCurrentWindow().show();
-    await getCurrentWindow().unminimize();
-    await getCurrentWindow().setFocus();
-  }
 };
 export const pointDistToCnArea = (pointLngLat, feature) => {
   const turfPoint = point(pointLngLat);
@@ -468,9 +403,6 @@ export const calcJmaShindoLevel = (
   const instShindo1 = Math.floor(Math.round(instShindo * 100) / 10) / 10;
   if (instShindo1 < 0.5) return "0";
   else return getShindoFromInstShindo(instShindo1, useSymbol);
-};
-export const openUrl = url => {
-  isTauri() ? open(url) : window.open(url, "_blank");
 };
 export const formatTimeZone = timeZone => (timeZone >= 0 ? "+" : "") + timeZone;
 export const simplifyTopoJson = (topojson, factor) => {

@@ -12,7 +12,8 @@ import { isNetworkPeriodActive, shouldDisplayInferredHypocenter } from '@/featur
 import { useStatusStore } from '@/stores/status';
 import { useSettingsStore } from '@/stores/settings';
 import { iconUrls } from '@/utils/Urls';
-import { compareFloat, focusWindow, getPalertLevelFromPgaPgv, getShindoFromLevel, playSound, sendMyNotification, stampToTime } from '@/utils/Utils';
+import { compareFloat, getPalertLevelFromPgaPgv, getShindoFromLevel, stampToTime } from '@/utils/Utils';
+import { focusWindow, playSound, sendMyNotification } from '@/utils/Actions';
 import L from 'leaflet';
 import { requestMapDraw, cancelMapDraw, isMapZooming } from '@/features/map/MapZoomController';
 import 'leaflet/dist/leaflet.css';

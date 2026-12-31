@@ -1840,6 +1840,7 @@ const mountTsunamiScript = (name, store, settings) => {
         watch: (...args) => { const stop = watch(...args); cleanups.push(stop); return stop },
         inject: () => (...args) => temporary.push(args), onBeforeUnmount: fn => cleanups.push(fn),
         openUrl() {}, playSound: value => sounds.push(value),
+        playSoundsSequentially: values => values.forEach(value => sounds.push(value)),
         sendMyNotification: (...args) => notifications.push(args), focusWindow: () => focuses.push(true),
         iconUrls: { info: 'info', caution: 'caution', warn: 'warn' },
     }
@@ -1939,15 +1940,7 @@ test('NMEFC still alerts on newer reports even when forecast content is unchange
     assert.equal(ui.temporary.length, 5)
 })
 
-test('both tsunami sources keep scheduled warning audio after an official clear', async t => {
-    const timers = new Map()
-    let nextId = 0
-    t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
-        const id = ++nextId
-        timers.set(id, { callback, delay })
-        return id
-    })
-    t.mock.method(globalThis, 'clearTimeout', id => timers.delete(id))
+test('both tsunami sources play warning audio sequentially before an official clear', async t => {
     for (const [source, component, warning, clear] of [
         ['jmaTsunami', 'JmaTsunami', tsunamiReport(), tsunamiReport({ status: 'cleared' })],
         ['nmefcTsunami', 'NmefcTsunami',
@@ -1963,17 +1956,10 @@ test('both tsunami sources keep scheduled warning audio after an official clear'
         t.after(ui.dispose)
         store.setTsunamiMessage(source, warning)
         await nextTick()
-        assert.deepEqual(ui.sounds, [])
-        assert.deepEqual([...timers.values()].map(timer => timer.delay), [1500, 12000])
+        assert.deepEqual(ui.sounds, ['ews', 'tsunami-warning-issue'])
         store.setTsunamiMessage(source, clear)
         await nextTick()
-        assert.deepEqual(ui.sounds, ['tsunami-warning-clear'])
-        assert.equal(timers.size, 2)
-        for (const [id, timer] of [...timers]) {
-            timers.delete(id)
-            timer.callback()
-        }
-        assert.deepEqual(ui.sounds, ['tsunami-warning-clear', 'ews', 'tsunami-warning-issue'])
+        assert.deepEqual(ui.sounds, ['ews', 'tsunami-warning-issue', 'tsunami-warning-clear'])
         ui.dispose()
     }
 })
